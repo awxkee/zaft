@@ -34,8 +34,10 @@
     clippy::modulo_one
 )]
 #![cfg_attr(docsrs, feature(doc_cfg))]
+// `stdarch_neon_fcma` is stable since 1.102.0-nightly; keep the gate for older nightlies.
 #![cfg_attr(
     all(feature = "fcma", target_arch = "aarch64"),
+    allow(stable_features),
     feature(stdarch_neon_fcma)
 )]
 #![cfg_attr(
