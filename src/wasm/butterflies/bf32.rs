@@ -27,6 +27,7 @@
  * // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 use crate::store::BidirectionalStore;
+use crate::util::inline_array;
 use crate::wasm::column::{ColumnButterfly4f, ColumnButterfly8f, ColumnButterfly32d};
 use crate::wasm::store::WasmStoreF;
 use crate::wasm::transpose::transpose_f32x2_2x2;
@@ -110,7 +111,7 @@ impl WasmButterfly32f {
             direction: fft_direction,
             bf8: ColumnButterfly8f::new(fft_direction),
             bf4: ColumnButterfly4f::new(fft_direction),
-            twiddles: gen_butterfly_twiddles_f32(8, 4, fft_direction, 32),
+            twiddles: inline_array(gen_butterfly_twiddles_f32(8, 4, fft_direction, 32)),
         }
     }
 }

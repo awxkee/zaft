@@ -28,6 +28,7 @@
  */
 use crate::FftDirection;
 use crate::store::BidirectionalStore;
+use crate::util::inline_array;
 use crate::wasm::column::{ColumnButterfly4f, ColumnButterfly16d};
 use crate::wasm::store::{WasmStoreD, WasmStoreF};
 use crate::wasm::transpose::transpose_f32x2_4x4;
@@ -73,7 +74,7 @@ impl WasmButterfly16f {
     pub(crate) fn new(fft_direction: FftDirection) -> Self {
         Self {
             direction: fft_direction,
-            twiddles: gen_butterfly_twiddles_f32(4, 4, fft_direction, 16),
+            twiddles: inline_array(gen_butterfly_twiddles_f32(4, 4, fft_direction, 16)),
             bf4: ColumnButterfly4f::new(fft_direction),
         }
     }

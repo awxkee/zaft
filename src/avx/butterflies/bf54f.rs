@@ -32,6 +32,7 @@ use crate::avx::butterflies::shared::{boring_avx_butterfly, gen_butterfly_twiddl
 use crate::avx::mixed::{AvxStoreF, ColumnButterfly6f, ColumnButterfly9f};
 use crate::avx::transpose::{transpose_4x2, transpose_f32x2_4x4_aos};
 use crate::store::BidirectionalStore;
+use crate::util::inline_array;
 use crate::{FftDirection, FftExecutor, ZaftError};
 use num_complex::Complex;
 
@@ -76,7 +77,7 @@ pub(crate) struct AvxButterfly54f {
     direction: FftDirection,
     bf6: ColumnButterfly6f,
     bf9: ColumnButterfly9f,
-    twiddles: [AvxStoreF; 15],
+    twiddles: [[AvxStoreF; 2]; 15],
 }
 
 impl AvxButterfly54f {
@@ -88,7 +89,12 @@ impl AvxButterfly54f {
     pub(crate) fn new_init(fft_direction: FftDirection) -> Self {
         Self {
             direction: fft_direction,
-            twiddles: gen_butterfly_twiddles_f32(9, 6, fft_direction, 54),
+            twiddles: inline_array(
+                gen_butterfly_twiddles_f32(9, 6, fft_direction, 54)
+                    .iter()
+                    .map(|x| x.split())
+                    .collect(),
+            ),
             bf9: ColumnButterfly9f::new(fft_direction),
             bf6: ColumnButterfly6f::new(fft_direction),
         }
@@ -113,7 +119,7 @@ impl AvxButterfly54f {
         rows0 = self.bf6.exec(rows0);
 
         for i in 1..6 {
-            rows0[i] = AvxStoreF::mul_by_complex(rows0[i], self.twiddles[i - 1]);
+            rows0[i] = AvxStoreF::mul_by_split(rows0[i], self.twiddles[i - 1]);
         }
 
         // 4-8
@@ -125,7 +131,7 @@ impl AvxButterfly54f {
         rows1 = self.bf6.exec(rows1);
 
         for i in 1..6 {
-            rows1[i] = AvxStoreF::mul_by_complex(rows1[i], self.twiddles[i - 1 + 5]);
+            rows1[i] = AvxStoreF::mul_by_split(rows1[i], self.twiddles[i - 1 + 5]);
         }
 
         // 8-9
@@ -137,7 +143,7 @@ impl AvxButterfly54f {
         rows2 = self.bf6.exec(rows2);
 
         for i in 1..6 {
-            rows2[i] = AvxStoreF::mul_by_complex(rows2[i], self.twiddles[i - 1 + 10]);
+            rows2[i] = AvxStoreF::mul_by_split(rows2[i], self.twiddles[i - 1 + 10]);
         }
 
         let (mut t0, mut t1) = transpose_f32x2_9x6(rows0, rows1, rows2);

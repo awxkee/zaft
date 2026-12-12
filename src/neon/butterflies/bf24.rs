@@ -27,11 +27,13 @@
  * // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 #![allow(clippy::needless_range_loop)]
+use crate::neon::butterflies::shared::gen_butterfly_row_twiddles_f64;
 use crate::neon::butterflies::shared::{boring_neon_butterfly, gen_butterfly_twiddles_f32};
 use crate::neon::mixed::{NeonStoreD, NeonStoreF};
 use crate::neon::transpose::transpose_f32x2_4x4;
 use crate::store::BidirectionalStore;
-use crate::util::compute_twiddle;
+use crate::util::heap_array;
+use crate::util::inline_array;
 use crate::{FftDirection, FftExecutor, ZaftError};
 use num_complex::Complex;
 use std::arch::aarch64::*;
@@ -93,19 +95,9 @@ macro_rules! gen_bf24d {
 
         impl $name {
             pub(crate) fn new(fft_direction: FftDirection) -> Self {
-                let mut twiddles = [NeonStoreD::default(); 21];
-                for (x, row) in twiddles.as_chunks_mut::<3>().0.iter_mut().enumerate() {
-                    for (y, dst) in row.iter_mut().enumerate() {
-                        *dst = NeonStoreD::from_complex(&compute_twiddle(
-                            (x + 1) * y,
-                            24,
-                            fft_direction,
-                        ));
-                    }
-                }
                 Self {
                     direction: fft_direction,
-                    twiddles: Box::new(twiddles),
+                    twiddles: heap_array(gen_butterfly_row_twiddles_f64(7, 3, fft_direction, 24)),
                     bf8: $internal_bf8::new(fft_direction),
                     bf3: $internal_bf3::new(fft_direction),
                 }
@@ -194,7 +186,7 @@ macro_rules! gen_bf24f {
             pub(crate) fn new(fft_direction: FftDirection) -> Self {
                 Self {
                     direction: fft_direction,
-                    twiddles: gen_butterfly_twiddles_f32(8, 3, fft_direction, 24),
+                    twiddles: inline_array(gen_butterfly_twiddles_f32(8, 3, fft_direction, 24)),
                     bf3: $internal_bf3::new(fft_direction),
                     bf8: $internal_bf8::new(fft_direction),
                 }

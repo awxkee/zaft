@@ -29,119 +29,131 @@
 use crate::FftDirection;
 use crate::avx::mixed::{AvxStoreD, AvxStoreF};
 use crate::avx::util::shuffle;
-use crate::util::compute_twiddle;
+use crate::util::{butterfly_twiddle_grid, compute_twiddle};
 use std::arch::x86_64::*;
 
 #[target_feature(enable = "avx2")]
-pub(crate) fn gen_butterfly_twiddles_f32<const N: usize>(
+pub(crate) fn gen_butterfly_twiddles_f32(
     rows: usize,
     cols: usize,
     direction: FftDirection,
     size: usize,
-) -> [AvxStoreF; N] {
-    let mut twiddles = [AvxStoreF::zero(); N];
-    let mut q = 0usize;
-    let len_per_row = rows;
-    const COMPLEX_PER_VECTOR: usize = 4;
-    let quotient = len_per_row / COMPLEX_PER_VECTOR;
-    let remainder = len_per_row % COMPLEX_PER_VECTOR;
-
-    let num_twiddle_columns = quotient + remainder.div_ceil(COMPLEX_PER_VECTOR);
-    for x in 0..num_twiddle_columns {
-        for y in 1..cols {
-            twiddles[q] = AvxStoreF::set_complex4(
-                compute_twiddle(y * (x * COMPLEX_PER_VECTOR), size, direction),
-                compute_twiddle(y * (x * COMPLEX_PER_VECTOR + 1), size, direction),
-                compute_twiddle(y * (x * COMPLEX_PER_VECTOR + 2), size, direction),
-                compute_twiddle(y * (x * COMPLEX_PER_VECTOR + 3), size, direction),
-            );
-            q += 1;
-        }
-    }
-    twiddles
+) -> Vec<AvxStoreF> {
+    butterfly_twiddle_grid(rows, cols, 4)
+        .map(|(x, y)| {
+            AvxStoreF::set_complex4(
+                compute_twiddle(y * x, size, direction),
+                compute_twiddle(y * (x + 1), size, direction),
+                compute_twiddle(y * (x + 2), size, direction),
+                compute_twiddle(y * (x + 3), size, direction),
+            )
+        })
+        .collect()
 }
 
 #[target_feature(enable = "avx2")]
-pub(crate) fn gen_butterfly_twiddles_f64<const N: usize>(
+pub(crate) fn gen_butterfly_twiddles_f64(
     rows: usize,
     cols: usize,
     direction: FftDirection,
     size: usize,
-) -> [AvxStoreD; N] {
-    let mut twiddles = [AvxStoreD::zero(); N];
-    let mut q = 0usize;
-    let len_per_row = rows;
-    const COMPLEX_PER_VECTOR: usize = 2;
-    let quotient = len_per_row / COMPLEX_PER_VECTOR;
-    let remainder = len_per_row % COMPLEX_PER_VECTOR;
-
-    let num_twiddle_columns = quotient + remainder.div_ceil(COMPLEX_PER_VECTOR);
-    for x in 0..num_twiddle_columns {
-        for y in 1..cols {
-            twiddles[q] = AvxStoreD::set_complex2(
-                compute_twiddle(y * (x * COMPLEX_PER_VECTOR), size, direction),
-                compute_twiddle(y * (x * COMPLEX_PER_VECTOR + 1), size, direction),
-            );
-            q += 1;
-        }
-    }
-    twiddles
+) -> Vec<AvxStoreD> {
+    butterfly_twiddle_grid(rows, cols, 2)
+        .map(|(x, y)| {
+            AvxStoreD::set_complex2(
+                compute_twiddle(y * x, size, direction),
+                compute_twiddle(y * (x + 1), size, direction),
+            )
+        })
+        .collect()
 }
 
 #[target_feature(enable = "avx2")]
-pub(crate) fn gen_butterfly_separate_cols_twiddles_f64<const N: usize>(
+pub(crate) fn gen_butterfly_separate_cols_twiddles_f64(
     rows: usize,
     cols: usize,
     direction: FftDirection,
     size: usize,
-) -> [AvxStoreD; N] {
-    let mut twiddles = [AvxStoreD::zero(); N];
-    let mut q = 0usize;
-    let len_per_row = rows;
-    const COMPLEX_PER_VECTOR: usize = 1;
-    let quotient = len_per_row / COMPLEX_PER_VECTOR;
-    let remainder = len_per_row % COMPLEX_PER_VECTOR;
-
-    let num_twiddle_columns = quotient + remainder.div_ceil(COMPLEX_PER_VECTOR);
-    for x in 0..num_twiddle_columns {
-        for y in 1..cols {
-            twiddles[q] = AvxStoreD::set_complex(&compute_twiddle(
-                y * (x * COMPLEX_PER_VECTOR),
-                size,
-                direction,
-            ));
-            q += 1;
-        }
-    }
-    twiddles
+) -> Vec<AvxStoreD> {
+    butterfly_twiddle_grid(rows, cols, 1)
+        .map(|(x, y)| AvxStoreD::set_complex(&compute_twiddle(y * x, size, direction)))
+        .collect()
 }
 
 #[target_feature(enable = "avx2")]
-pub(crate) fn gen_butterfly_separate_cols_twiddles_f32<const N: usize>(
+pub(crate) fn gen_butterfly_separate_cols_twiddles_f32(
     rows: usize,
     cols: usize,
     direction: FftDirection,
     size: usize,
-) -> [AvxStoreF; N] {
-    let mut twiddles = [AvxStoreF::zero(); N];
-    let mut q = 0usize;
-    let len_per_row = rows;
-    const COMPLEX_PER_VECTOR: usize = 1;
-    let quotient = len_per_row / COMPLEX_PER_VECTOR;
-    let remainder = len_per_row % COMPLEX_PER_VECTOR;
+) -> Vec<AvxStoreF> {
+    butterfly_twiddle_grid(rows, cols, 1)
+        .map(|(x, y)| AvxStoreF::set_complex(compute_twiddle(y * x, size, direction)))
+        .collect()
+}
 
-    let num_twiddle_columns = quotient + remainder.div_ceil(COMPLEX_PER_VECTOR);
-    for x in 0..num_twiddle_columns {
-        for y in 1..cols {
-            twiddles[q] = AvxStoreF::set_complex(compute_twiddle(
-                y * (x * COMPLEX_PER_VECTOR),
-                size,
-                direction,
-            ));
-            q += 1;
-        }
-    }
-    twiddles
+/// Twiddles of a `rows` x `cols` butterfly that keeps its rows in vectors of
+/// four columns, starting at column `skip_cols`; ordered row by row.
+#[target_feature(enable = "avx2")]
+pub(crate) fn gen_butterfly_twiddles_interleaved_columns_f32(
+    rows: usize,
+    cols: usize,
+    skip_cols: usize,
+    direction: FftDirection,
+) -> Vec<AvxStoreF> {
+    let vector_cols = (cols - skip_cols) / 4;
+    (1..rows)
+        .flat_map(|y| (0..vector_cols).map(move |v| (v * 4 + skip_cols, y)))
+        .map(|(x, y)| twiddle_vector_f32(x, y, rows * cols, direction))
+        .collect()
+}
+
+/// The same table ordered vector by vector, each with all of its rows.
+#[target_feature(enable = "avx2")]
+pub(crate) fn gen_butterfly_twiddles_separated_columns_f32(
+    rows: usize,
+    cols: usize,
+    skip_cols: usize,
+    direction: FftDirection,
+) -> Vec<AvxStoreF> {
+    let vector_cols = (cols - skip_cols) / 4;
+    (0..vector_cols)
+        .flat_map(|v| (1..rows).map(move |y| (v * 4 + skip_cols, y)))
+        .map(|(x, y)| twiddle_vector_f32(x, y, rows * cols, direction))
+        .collect()
+}
+
+/// Twiddles of a `rows` x `cols` butterfly that keeps its rows in vectors of
+/// two columns, starting at column `skip_cols`; ordered row by row.
+#[target_feature(enable = "avx2")]
+pub(crate) fn gen_butterfly_twiddles_interleaved_columns_f64(
+    rows: usize,
+    cols: usize,
+    skip_cols: usize,
+    direction: FftDirection,
+) -> Vec<AvxStoreD> {
+    let vector_cols = (cols - skip_cols) / 2;
+    (1..rows)
+        .flat_map(|y| (0..vector_cols).map(move |v| (v * 2 + skip_cols, y)))
+        .map(|(x, y)| {
+            AvxStoreD::set_complex2(
+                compute_twiddle(y * x, rows * cols, direction),
+                compute_twiddle(y * (x + 1), rows * cols, direction),
+            )
+        })
+        .collect()
+}
+
+/// Row `y` twiddles of the four columns starting at `x`.
+#[inline]
+#[target_feature(enable = "avx2")]
+fn twiddle_vector_f32(x: usize, y: usize, len: usize, direction: FftDirection) -> AvxStoreF {
+    AvxStoreF::set_complex4(
+        compute_twiddle(y * x, len, direction),
+        compute_twiddle(y * (x + 1), len, direction),
+        compute_twiddle(y * (x + 2), len, direction),
+        compute_twiddle(y * (x + 3), len, direction),
+    )
 }
 
 pub(crate) struct AvxButterfly {}

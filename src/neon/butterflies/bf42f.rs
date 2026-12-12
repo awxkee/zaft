@@ -32,6 +32,7 @@ use crate::neon::butterflies::shared::{boring_neon_butterfly, gen_butterfly_twid
 use crate::neon::mixed::NeonStoreF;
 use crate::neon::transpose::neon_transpose_f32x2_7x6_aos;
 use crate::store::BidirectionalStore;
+use crate::util::heap_array;
 use crate::{FftDirection, FftExecutor, ZaftError};
 use num_complex::Complex;
 
@@ -49,7 +50,7 @@ macro_rules! gen_bf42f {
             pub(crate) fn new(fft_direction: FftDirection) -> Self {
                 Self {
                     direction: fft_direction,
-                    twiddles: Box::new(gen_butterfly_twiddles_f32(7, 6, fft_direction, 42)),
+                    twiddles: heap_array(gen_butterfly_twiddles_f32(7, 6, fft_direction, 42)),
                     bf7: $internal_bf7::new(fft_direction),
                     bf6: $internal_bf6::new(fft_direction),
                 }

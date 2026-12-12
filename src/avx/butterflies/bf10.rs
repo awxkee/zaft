@@ -36,6 +36,7 @@ use crate::avx::mixed::{
 };
 use crate::avx::transpose::{avx_transpose_f32x2_4x4_impl, transpose_f64x2_2x2};
 use crate::store::BidirectionalStore;
+use crate::util::inline_array;
 use crate::{FftDirection, FftExecutor, ZaftError};
 use num_complex::Complex;
 use std::arch::x86_64::*;
@@ -65,7 +66,7 @@ pub(crate) struct AvxButterfly10d {
     direction: FftDirection,
     bf2: ColumnButterfly2d,
     bf5: ColumnButterfly5d,
-    twiddles: [AvxStoreD; 4],
+    twiddles: [[AvxStoreD; 2]; 3],
 }
 
 impl AvxButterfly10d {
@@ -77,7 +78,12 @@ impl AvxButterfly10d {
     fn new_init(fft_direction: FftDirection) -> Self {
         Self {
             direction: fft_direction,
-            twiddles: gen_butterfly_twiddles_f64(5, 2, fft_direction, 10),
+            twiddles: inline_array(
+                gen_butterfly_twiddles_f64(5, 2, fft_direction, 10)
+                    .iter()
+                    .map(|x| x.split())
+                    .collect(),
+            ),
             bf2: ColumnButterfly2d::new(fft_direction),
             bf5: ColumnButterfly5d::new(fft_direction),
         }
@@ -104,9 +110,9 @@ impl AvxButterfly10d {
         rows1 = self.bf2.exec(rows1);
         rows2 = self.bf2.exec(rows2);
 
-        rows0[1] = AvxStoreD::mul_by_complex(rows0[1], self.twiddles[0]);
-        rows1[1] = AvxStoreD::mul_by_complex(rows1[1], self.twiddles[1]);
-        rows2[1] = AvxStoreD::mul_by_complex(rows2[1], self.twiddles[2]);
+        rows0[1] = AvxStoreD::mul_by_split(rows0[1], self.twiddles[0]);
+        rows1[1] = AvxStoreD::mul_by_split(rows1[1], self.twiddles[1]);
+        rows2[1] = AvxStoreD::mul_by_split(rows2[1], self.twiddles[2]);
 
         let transposed = transpose_f64x2_5x2(rows0, rows1, rows2);
 
@@ -122,7 +128,7 @@ pub(crate) struct AvxButterfly10f {
     direction: FftDirection,
     bf2: ColumnButterfly2f,
     bf5: ColumnButterfly5f,
-    twiddles: [AvxStoreF; 2],
+    twiddles: [[AvxStoreF; 2]; 2],
 }
 
 impl AvxButterfly10f {
@@ -134,7 +140,12 @@ impl AvxButterfly10f {
     fn new_init(fft_direction: FftDirection) -> Self {
         Self {
             direction: fft_direction,
-            twiddles: gen_butterfly_twiddles_f32(5, 2, fft_direction, 10),
+            twiddles: inline_array(
+                gen_butterfly_twiddles_f32(5, 2, fft_direction, 10)
+                    .iter()
+                    .map(|x| x.split())
+                    .collect(),
+            ),
             bf2: ColumnButterfly2f::new(fft_direction),
             bf5: ColumnButterfly5f::new(fft_direction),
         }
@@ -183,8 +194,8 @@ impl AvxButterfly10f {
         rows0 = self.bf2.exec(rows0);
         rows1 = self.bf2.exec(rows1);
 
-        rows0[1] = AvxStoreF::mul_by_complex(rows0[1], self.twiddles[0]);
-        rows1[1] = AvxStoreF::mul_by_complex(rows1[1], self.twiddles[1]);
+        rows0[1] = AvxStoreF::mul_by_split(rows0[1], self.twiddles[0]);
+        rows1[1] = AvxStoreF::mul_by_split(rows1[1], self.twiddles[1]);
 
         let transposed = transpose_f32x2_5x2(rows0, rows1);
 

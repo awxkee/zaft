@@ -29,7 +29,10 @@
 #![allow(clippy::needless_range_loop)]
 
 use crate::neon::butterflies::shared::{boring_neon_butterfly, gen_butterfly_twiddles_f32};
+#[cfg(feature = "fcma")]
+use crate::neon::mixed::FcmaTwiddleF;
 use crate::neon::mixed::NeonStoreF;
+use crate::neon::mixed::SplitTwiddleF;
 use crate::neon::transpose::transpose_2x16;
 use crate::store::BidirectionalStore;
 use crate::{FftDirection, FftExecutor, ZaftError};
@@ -37,19 +40,26 @@ use num_complex::Complex;
 use std::mem::MaybeUninit;
 
 macro_rules! gen_bf256f {
-    ($name: ident, $features: literal, $internal_bf: ident, $mul: ident) => {
+    ($name: ident, $features: literal, $internal_bf: ident, $mul: ident, $twiddle: ident) => {
         use crate::neon::mixed::$internal_bf;
         pub(crate) struct $name {
             direction: FftDirection,
             bf16: $internal_bf,
-            twiddles: Box<[NeonStoreF; 120]>,
+            twiddles: Vec<NeonStoreF>,
         }
 
         impl $name {
             pub(crate) fn new(fft_direction: FftDirection) -> Self {
                 Self {
                     direction: fft_direction,
-                    twiddles: Box::new(gen_butterfly_twiddles_f32(16, 16, fft_direction, 256)),
+                    twiddles: {
+                        let plain = gen_butterfly_twiddles_f32(16, 16, fft_direction, 256);
+                        let mut split = Vec::with_capacity(plain.len() * $twiddle::PER_ROW);
+                        for pair in plain {
+                            $twiddle::push_store(pair, &mut split);
+                        }
+                        split
+                    },
                     bf16: $internal_bf::new(fft_direction),
                 }
             }
@@ -72,7 +82,7 @@ macro_rules! gen_bf256f {
                         rows = self.bf16.exec(rows);
 
                         for i in 1..16 {
-                            rows[i] = NeonStoreF::$mul(rows[i], self.twiddles[i - 1 + 15 * k]);
+                            rows[i] = $twiddle::mul(rows[i], &self.twiddles, i - 1 + 15 * k);
                         }
 
                         let transposed = transpose_2x16(rows);
@@ -112,14 +122,16 @@ gen_bf256f!(
     NeonButterfly256f,
     "neon",
     ColumnButterfly16f,
-    mul_by_complex
+    mul_by_complex,
+    SplitTwiddleF
 );
 #[cfg(feature = "fcma")]
 gen_bf256f!(
     NeonFcmaButterfly256f,
     "fcma",
     ColumnFcmaButterfly16f,
-    fcmul_fcma
+    fcmul_fcma,
+    FcmaTwiddleF
 );
 
 #[cfg(test)]

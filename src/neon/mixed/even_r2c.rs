@@ -32,7 +32,7 @@ use crate::r2c::FusedEvenR2cPlan;
 use num_complex::Complex;
 use num_traits::MulAdd;
 
-impl FusedEvenR2cPlan for NeonMixedRadix8 {
+impl FusedEvenR2cPlan<f64> for NeonMixedRadix8 {
     fn execute_even_r2c(
         &self,
         output: &mut [Complex<f64>],

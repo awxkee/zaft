@@ -167,6 +167,86 @@ macro_rules! define_column_bf32d {
                 }
             }
 
+            /// [`Self::exec_store`] with caller-supplied loads and stores: `store(i, value)`
+            /// receives output `i` of the 32-point transform.
+            #[inline]
+            #[target_feature(enable = $features)]
+            #[allow(unused)]
+            pub(crate) fn exec_streaming<
+                A: Fn(usize) -> NeonStoreD,
+                J: FnMut(usize, NeonStoreD),
+            >(
+                &self,
+                v: A,
+                mut store: J,
+            ) {
+                let input1 = [v(1), v(9), v(17), v(25)];
+                let mut mid1 = self.bf8.bf4.exec(input1);
+
+                mid1[1] = mid1[1].$mul(self.twiddles32[0]);
+                mid1[2] = mid1[2].$mul(self.twiddles32[1]);
+                mid1[3] = mid1[3].$mul(self.twiddles32[2]);
+
+                let input2 = [v(2), v(10), v(18), v(26)];
+                let mut mid2 = self.bf8.bf4.exec(input2);
+
+                mid2[1] = mid2[1].$mul(self.twiddles32[1]);
+                mid2[2] = self.bf8.rotate45(mid2[2]);
+                mid2[3] = mid2[3].$mul(self.twiddles32[4]);
+
+                let input3 = [v(3), v(11), v(19), v(27)];
+                let mut mid3 = self.bf8.bf4.exec(input3);
+
+                mid3[1] = mid3[1].$mul(self.twiddles32[2]);
+                mid3[2] = mid3[2].$mul(self.twiddles32[4]);
+                mid3[3] = mid3[3].$mul(self.bf8.rotate(self.twiddles32[0]));
+
+                let input4 = [v(4), v(12), v(20), v(28)];
+                let mut mid4 = self.bf8.bf4.exec(input4);
+
+                mid4[1] = self.bf8.rotate45(mid4[1]);
+                mid4[2] = self.bf8.rotate(mid4[2]);
+                mid4[3] = self.bf8.rotate135(mid4[3]);
+
+                let input5 = [v(5), v(13), v(21), v(29)];
+                let mut mid5 = self.bf8.bf4.exec(input5);
+
+                mid5[1] = mid5[1].$mul(self.twiddles32[3]);
+                mid5[2] = mid5[2].$mul(self.bf8.rotate(self.twiddles32[1]));
+                mid5[3] = mid5[3].$mul(self.bf8.rotate(self.twiddles32[5]));
+
+                let input6 = [v(6), v(14), v(22), v(30)];
+                let mut mid6 = self.bf8.bf4.exec(input6);
+
+                mid6[1] = mid6[1].$mul(self.twiddles32[4]);
+                mid6[2] = self.bf8.rotate135(mid6[2]);
+                mid6[3] = mid6[3].$mul(self.twiddles32[1].neg());
+
+                let input7 = [v(7), v(15), v(23), v(31)];
+                let mut mid7 = self.bf8.bf4.exec(input7);
+
+                mid7[1] = mid7[1].$mul(self.twiddles32[5]);
+                mid7[2] = mid7[2].$mul(self.bf8.rotate(self.twiddles32[4]));
+                mid7[3] = mid7[3].$mul(self.twiddles32[3].neg());
+
+                let input0 = [v(0), v(8), v(16), v(24)];
+                let mid0 = self.bf8.bf4.exec(input0);
+
+                for i in 0..4 {
+                    let output = self.bf8.exec([
+                        mid0[i], mid1[i], mid2[i], mid3[i], mid4[i], mid5[i], mid6[i], mid7[i],
+                    ]);
+                    store(i, output[0]);
+                    store(i + 4, output[1]);
+                    store(i + 8, output[2]);
+                    store(i + 12, output[3]);
+                    store(i + 16, output[4]);
+                    store(i + 20, output[5]);
+                    store(i + 24, output[6]);
+                    store(i + 28, output[7]);
+                }
+            }
+
             #[inline]
             #[target_feature(enable = $features)]
             pub(crate) fn exec_store_r2c<S: BidirectionalStore<Complex<f64>>>(
@@ -367,7 +447,7 @@ macro_rules! define_column_bf32 {
             #[target_feature(enable = $features)]
             pub(crate) fn exec_transpose_streaming<
                 A: Fn(usize) -> NeonStoreF,
-                T: Fn(usize) -> NeonStoreF,
+                T: Fn(NeonStoreF, usize) -> NeonStoreF,
                 J: FnMut(usize, NeonStoreF),
             >(
                 &self,
@@ -441,9 +521,9 @@ macro_rules! define_column_bf32 {
                 ]);
 
                 {
-                    let q1 = NeonStoreF::$mul(output1[0], twiddle(0));
-                    let q2 = NeonStoreF::$mul(output2[0], twiddle(1));
-                    let q3 = NeonStoreF::$mul(output3[0], twiddle(2));
+                    let q1 = twiddle(output1[0], 0);
+                    let q2 = twiddle(output2[0], 1);
+                    let q3 = twiddle(output3[0], 2);
                     let t = transpose_2x2([output0[0], q1]);
                     let t1 = transpose_2x2([q2, q3]);
                     store(0, t[0]);
@@ -453,10 +533,10 @@ macro_rules! define_column_bf32 {
                 }
 
                 for q in 1..8 {
-                    let q0 = NeonStoreF::$mul(output0[q], twiddle(q * 4 - 1));
-                    let q1 = NeonStoreF::$mul(output1[q], twiddle(q * 4));
-                    let q2 = NeonStoreF::$mul(output2[q], twiddle(q * 4 + 1));
-                    let q3 = NeonStoreF::$mul(output3[q], twiddle(q * 4 + 2));
+                    let q0 = twiddle(output0[q], q * 4 - 1);
+                    let q1 = twiddle(output1[q], q * 4);
+                    let q2 = twiddle(output2[q], q * 4 + 1);
+                    let q3 = twiddle(output3[q], q * 4 + 2);
                     let t = transpose_2x2([q0, q1]);
                     let t1 = transpose_2x2([q2, q3]);
                     store(q * 4, t[0]);

@@ -28,87 +28,59 @@
  */
 use crate::FftDirection;
 use crate::neon::mixed::{NeonStoreD, NeonStoreF};
-use crate::util::compute_twiddle;
+use crate::util::{butterfly_twiddle_grid, compute_twiddle};
 use std::arch::aarch64::*;
 
-pub(crate) fn gen_butterfly_twiddles_f64<const N: usize>(
+pub(crate) fn gen_butterfly_twiddles_f64(
     rows: usize,
     cols: usize,
     direction: FftDirection,
     size: usize,
-) -> [NeonStoreD; N] {
-    let mut twiddles = [NeonStoreD::default(); N];
-    let mut q = 0usize;
-    let len_per_row = rows;
-    const COMPLEX_PER_VECTOR: usize = 1;
-    let quotient = len_per_row / COMPLEX_PER_VECTOR;
-    let remainder = len_per_row % COMPLEX_PER_VECTOR;
-
-    let num_twiddle_columns = quotient + remainder.div_ceil(COMPLEX_PER_VECTOR);
-    for x in 0..num_twiddle_columns {
-        for y in 1..cols {
-            twiddles[q] = NeonStoreD::from_complex(&compute_twiddle(
-                y * (x * COMPLEX_PER_VECTOR),
-                size,
-                direction,
-            ));
-            q += 1;
-        }
-    }
-    twiddles
+) -> Vec<NeonStoreD> {
+    butterfly_twiddle_grid(rows, cols, 1)
+        .map(|(x, y)| NeonStoreD::from_complex(&compute_twiddle(y * x, size, direction)))
+        .collect()
 }
 
-pub(crate) fn gen_butterfly_twiddles_f32<const N: usize>(
+pub(crate) fn gen_butterfly_twiddles_f32(
     rows: usize,
     cols: usize,
     direction: FftDirection,
     size: usize,
-) -> [NeonStoreF; N] {
-    let mut twiddles = [NeonStoreF::default(); N];
-    let mut q = 0usize;
-    let len_per_row = rows;
-    const COMPLEX_PER_VECTOR: usize = 2;
-    let quotient = len_per_row / COMPLEX_PER_VECTOR;
-    let remainder = len_per_row % COMPLEX_PER_VECTOR;
-
-    let num_twiddle_columns = quotient + remainder.div_ceil(COMPLEX_PER_VECTOR);
-    for x in 0..num_twiddle_columns {
-        for y in 1..cols {
-            twiddles[q] = NeonStoreF::from_complex2(
-                compute_twiddle(y * (x * COMPLEX_PER_VECTOR), size, direction),
-                compute_twiddle(y * (x * COMPLEX_PER_VECTOR + 1), size, direction),
-            );
-            q += 1;
-        }
-    }
-    twiddles
+) -> Vec<NeonStoreF> {
+    butterfly_twiddle_grid(rows, cols, 2)
+        .map(|(x, y)| {
+            NeonStoreF::from_complex2(
+                compute_twiddle(y * x, size, direction),
+                compute_twiddle(y * (x + 1), size, direction),
+            )
+        })
+        .collect()
 }
 
-pub(crate) fn gen_butterfly_separate_cols_twiddles_f32<const N: usize>(
+pub(crate) fn gen_butterfly_separate_cols_twiddles_f32(
     rows: usize,
     cols: usize,
     direction: FftDirection,
     size: usize,
-) -> [NeonStoreF; N] {
-    let mut twiddles = [NeonStoreF::default(); N];
-    let mut q = 0usize;
-    let len_per_row = rows;
-    const COMPLEX_PER_VECTOR: usize = 1;
-    let quotient = len_per_row / COMPLEX_PER_VECTOR;
-    let remainder = len_per_row % COMPLEX_PER_VECTOR;
+) -> Vec<NeonStoreF> {
+    butterfly_twiddle_grid(rows, cols, 1)
+        .map(|(x, y)| NeonStoreF::from_complex(&compute_twiddle(y * x, size, direction)))
+        .collect()
+}
 
-    let num_twiddle_columns = quotient + remainder.div_ceil(COMPLEX_PER_VECTOR);
-    for x in 0..num_twiddle_columns {
-        for y in 1..cols {
-            twiddles[q] = NeonStoreF::from_complex(&compute_twiddle(
-                y * (x * COMPLEX_PER_VECTOR),
-                size,
-                direction,
-            ));
-            q += 1;
-        }
-    }
-    twiddles
+/// Twiddles `w^(row * col)` of a length-`size` butterfly for rows `1..=rows`
+/// and columns `0..cols`, row by row.
+pub(crate) fn gen_butterfly_row_twiddles_f64(
+    rows: usize,
+    cols: usize,
+    direction: FftDirection,
+    size: usize,
+) -> Vec<NeonStoreD> {
+    (1..=rows)
+        .flat_map(|row| (0..cols).map(move |col| row * col))
+        .map(|index| NeonStoreD::from_complex(&compute_twiddle(index, size, direction)))
+        .collect()
 }
 
 pub(crate) struct NeonButterfly {}

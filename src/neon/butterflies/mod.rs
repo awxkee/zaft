@@ -31,6 +31,7 @@ mod bf10;
 mod bf100d;
 mod bf100f;
 mod bf1024;
+mod bf1024d;
 mod bf11;
 mod bf12;
 mod bf121d;
@@ -87,6 +88,7 @@ mod bf49d;
 #[cfg(feature = "fcma")]
 mod bf4_fcma;
 mod bf5;
+mod bf512d;
 mod bf512f;
 mod bf54d;
 mod bf54f;
@@ -313,12 +315,18 @@ pub(crate) use bf256d::NeonFcmaButterfly256d;
 pub(crate) use bf256f::NeonButterfly256f;
 #[cfg(feature = "fcma")]
 pub(crate) use bf256f::NeonFcmaButterfly256f;
+pub(crate) use bf512d::NeonButterfly512d;
+#[cfg(feature = "fcma")]
+pub(crate) use bf512d::NeonFcmaButterfly512d;
 pub(crate) use bf512f::NeonButterfly512f;
 #[cfg(feature = "fcma")]
 pub(crate) use bf512f::NeonFcmaButterfly512f;
 pub(crate) use bf1024::NeonButterfly1024f;
 #[cfg(feature = "fcma")]
 pub(crate) use bf1024::{NeonFcmaForwardButterfly1024f, NeonFcmaInverseButterfly1024f};
+pub(crate) use bf1024d::NeonButterfly1024d;
+#[cfg(feature = "fcma")]
+pub(crate) use bf1024d::NeonFcmaButterfly1024d;
 pub(crate) use bf2048::NeonButterfly2048f;
 #[cfg(feature = "fcma")]
 pub(crate) use bf2048::{NeonFcmaForwardButterfly2048f, NeonFcmaInverseButterfly2048f};

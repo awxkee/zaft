@@ -32,6 +32,7 @@ use crate::avx::butterflies::shared::{boring_avx_butterfly, gen_butterfly_twiddl
 use crate::avx::mixed::{AvxStoreD, ColumnButterfly10d};
 use crate::avx::transpose::transpose_f64x2_2x2;
 use crate::store::BidirectionalStore;
+use crate::util::heap_array;
 use crate::{FftDirection, FftExecutor, ZaftError};
 use num_complex::Complex;
 use std::mem::MaybeUninit;
@@ -39,7 +40,7 @@ use std::mem::MaybeUninit;
 pub(crate) struct AvxButterfly100d {
     direction: FftDirection,
     bf10: ColumnButterfly10d,
-    twiddles: Box<[AvxStoreD; 45]>,
+    twiddles: Box<[[AvxStoreD; 2]; 45]>,
 }
 
 impl AvxButterfly100d {
@@ -51,7 +52,12 @@ impl AvxButterfly100d {
     pub(crate) fn new_init(fft_direction: FftDirection) -> Self {
         Self {
             direction: fft_direction,
-            twiddles: Box::new(gen_butterfly_twiddles_f64(10, 10, fft_direction, 100)),
+            twiddles: heap_array(
+                gen_butterfly_twiddles_f64(10, 10, fft_direction, 100)
+                    .iter()
+                    .map(|x| x.split())
+                    .collect(),
+            ),
             bf10: ColumnButterfly10d::new(fft_direction),
         }
     }
@@ -74,17 +80,17 @@ impl AvxButterfly100d {
 
                 rows = self.bf10.exec(rows);
 
-                let q1 = AvxStoreD::mul_by_complex(rows[1], self.twiddles[9 * k]);
+                let q1 = AvxStoreD::mul_by_split(rows[1], self.twiddles[9 * k]);
                 let t = transpose_f64x2_2x2(rows[0].v, q1.v);
                 AvxStoreD::raw(t.0).write_u(scratch.get_unchecked_mut(k * 2 * 10..));
                 AvxStoreD::raw(t.1).write_u(scratch.get_unchecked_mut((k * 2 + 1) * 10..));
 
                 for i in 1..5 {
-                    let q0 = AvxStoreD::mul_by_complex(
+                    let q0 = AvxStoreD::mul_by_split(
                         rows[i * 2],
                         self.twiddles[(i - 1) * 2 + 1 + 9 * k],
                     );
-                    let q1 = AvxStoreD::mul_by_complex(
+                    let q1 = AvxStoreD::mul_by_split(
                         rows[i * 2 + 1],
                         self.twiddles[(i - 1) * 2 + 2 + 9 * k],
                     );

@@ -31,6 +31,7 @@ use crate::avx::mixed::{AvxStoreD, ColumnButterfly8d};
 use crate::avx::transpose::transpose_f64x2_2x2d;
 use crate::store::BidirectionalStore;
 use crate::util::compute_twiddle;
+use crate::util::heap_array;
 use crate::{FftDirection, FftExecutor, ZaftError};
 use num_complex::Complex;
 use std::mem::MaybeUninit;
@@ -52,7 +53,7 @@ impl Avx512vlButterfly2048d {
     fn new_init(fft_direction: FftDirection) -> Self {
         Self {
             direction: fft_direction,
-            twiddles: Box::new(gen_butterfly_twiddles_f64(64, 32, fft_direction, 2048)),
+            twiddles: heap_array(gen_butterfly_twiddles_f64(64, 32, fft_direction, 2048)),
             twiddles32: [
                 AvxStoreD::set_complex(&compute_twiddle(1, 32, fft_direction)),
                 AvxStoreD::set_complex(&compute_twiddle(2, 32, fft_direction)),

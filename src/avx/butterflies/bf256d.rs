@@ -34,6 +34,7 @@ use crate::avx::butterflies::shared::{
 use crate::avx::mixed::{AvxStoreD, ColumnButterfly32d};
 use crate::avx::transpose::transpose_f64x2_2x2d;
 use crate::store::BidirectionalStore;
+use crate::util::heap_array;
 use crate::{FftDirection, FftExecutor, ZaftError};
 use num_complex::Complex;
 use std::mem::MaybeUninit;
@@ -43,7 +44,7 @@ macro_rules! define_bf256 {
         pub(crate) struct $bf_name {
             direction: FftDirection,
             bf32: ColumnButterfly32d,
-            twiddles: Box<[AvxStoreD; 112]>,
+            twiddles: Box<[[AvxStoreD; 2]; 112]>,
         }
 
         impl $bf_name {
@@ -55,7 +56,12 @@ macro_rules! define_bf256 {
             fn new_init(fft_direction: FftDirection) -> Self {
                 Self {
                     direction: fft_direction,
-                    twiddles: Box::new(gen_butterfly_twiddles_f64(32, 8, fft_direction, 256)),
+                    twiddles: heap_array(
+                        gen_butterfly_twiddles_f64(32, 8, fft_direction, 256)
+                            .iter()
+                            .map(|x| x.split())
+                            .collect(),
+                    ),
                     bf32: ColumnButterfly32d::new(fft_direction),
                 }
             }
@@ -75,7 +81,7 @@ macro_rules! define_bf256 {
 
                     rows = self.bf32.bf16.bf8.exec(rows);
 
-                    let q1 = AvxStoreD::mul_by_complex(rows[1], self.twiddles[7 * k]);
+                    let q1 = AvxStoreD::mul_by_split(rows[1], self.twiddles[7 * k]);
                     let t = transpose_f64x2_2x2d([rows[0], q1]);
                     unsafe {
                         t[0].write_u(dst.get_unchecked_mut(k * 2 * 8..));
@@ -83,11 +89,11 @@ macro_rules! define_bf256 {
                     }
 
                     for i in 1..4 {
-                        let q0 = AvxStoreD::mul_by_complex(
+                        let q0 = AvxStoreD::mul_by_split(
                             rows[i * 2],
                             self.twiddles[(i - 1) * 2 + 1 + 7 * k],
                         );
-                        let q1 = AvxStoreD::mul_by_complex(
+                        let q1 = AvxStoreD::mul_by_split(
                             rows[i * 2 + 1],
                             self.twiddles[(i - 1) * 2 + 2 + 7 * k],
                         );

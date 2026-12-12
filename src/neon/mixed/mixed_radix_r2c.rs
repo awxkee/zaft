@@ -28,7 +28,9 @@
  */
 #![allow(clippy::modulo_one)]
 use crate::err::try_vec;
-use crate::neon::mixed::neon_store::NeonStoreF;
+#[cfg(feature = "fcma")]
+use crate::neon::mixed::neon_store::FcmaTwiddleF;
+use crate::neon::mixed::neon_store::{NeonStoreF, SplitTwiddleF};
 use crate::neon::util::v_transpose_complex_f32;
 use crate::util::compute_twiddle;
 use crate::{FftExecutor, R2CFftExecutor, ZaftError};
@@ -352,7 +354,7 @@ macro_rules! define_mixed_radix_neon_d_rdft {
 }
 
 macro_rules! define_mixed_radix_neon_f_rdft {
-    ($radix_name: ident, $features: literal, $bf_name: ident, $row_count: expr, $complex_row_count: expr, $mul: ident) => {
+    ($radix_name: ident, $features: literal, $bf_name: ident, $row_count: expr, $complex_row_count: expr, $twiddle: ident) => {
         pub(crate) struct $radix_name {
             execution_length: usize,
             twiddles: Vec<NeonStoreF>,
@@ -372,7 +374,7 @@ macro_rules! define_mixed_radix_neon_f_rdft {
                 let width = width_executor.length();
 
                 const ROW_COUNT: usize = $row_count;
-                const TWIDDLES_PER_COLUMN: usize = $complex_row_count - 1;
+                const TWIDDLES_PER_COLUMN: usize = $twiddle::PER_ROW * ($complex_row_count - 1);
 
                 // derive some info from our inner FFT
                 let len_per_row = width_executor.length();
@@ -398,7 +400,7 @@ macro_rules! define_mixed_radix_neon_f_rdft {
                             data[i] =
                                 compute_twiddle(y * (x * COMPLEX_PER_VECTOR + i), len, direction);
                         }
-                        twiddles.push(NeonStoreF::from_complex_ref(data.as_ref()));
+                        $twiddle::push(data, &mut twiddles);
                     }
                 }
 
@@ -467,7 +469,7 @@ macro_rules! define_mixed_radix_neon_f_rdft {
             fn process_columns(&self, src: &[f32], complex: &mut [Complex<f32>]) {
                 const ROW_COUNT: usize = $row_count;
                 const COMPLEX_ROW_COUNT: usize = $complex_row_count;
-                const TWIDDLES_PER_COLUMN: usize = $complex_row_count - 1;
+                const TWIDDLES_PER_COLUMN: usize = $twiddle::PER_ROW * ($complex_row_count - 1);
                 const COMPLEX_PER_VECTOR: usize = 2;
 
                 let len_per_row = self.real_length() / ROW_COUNT;
@@ -477,7 +479,7 @@ macro_rules! define_mixed_radix_neon_f_rdft {
 
                 for (c, twiddle_chunk) in self
                     .twiddles
-                    .as_chunks::<{($complex_row_count - 1) * 2}>().0.iter()
+                    .as_chunks::<{ TWIDDLES_PER_COLUMN * 2 }>().0.iter()
                     .take(chunk_count / UNROLL)
                     .enumerate()
                 {
@@ -503,16 +505,16 @@ macro_rules! define_mixed_radix_neon_f_rdft {
                         output_1[0].write(complex.get_unchecked_mut(index_base_1..));
                     }
 
-                    let mut twiddles_0 = [NeonStoreF::default(); COMPLEX_ROW_COUNT - 1];
-                    let mut twiddles_1 = [NeonStoreF::default(); COMPLEX_ROW_COUNT - 1];
-                    for i in 0..COMPLEX_ROW_COUNT - 1 {
+                    let mut twiddles_0 = [NeonStoreF::default(); TWIDDLES_PER_COLUMN];
+                    let mut twiddles_1 = [NeonStoreF::default(); TWIDDLES_PER_COLUMN];
+                    for i in 0..TWIDDLES_PER_COLUMN {
                         twiddles_0[i] = twiddle_chunk_0[i];
                         twiddles_1[i] = twiddle_chunk_1[i];
                     }
 
                     for i in 1..COMPLEX_ROW_COUNT {
-                        let output_0 = NeonStoreF::$mul(output_0[i], twiddles_0[i - 1]);
-                        let output_1 = NeonStoreF::$mul(output_1[i], twiddles_1[i - 1]);
+                        let output_0 = unsafe { $twiddle::mul(output_0[i], &twiddles_0, i - 1) };
+                        let output_1 = unsafe { $twiddle::mul(output_1[i], &twiddles_1, i - 1) };
                         unsafe {
                             output_0
                                 .write(complex.get_unchecked_mut(index_base_0 + len_per_row * i..));
@@ -550,14 +552,13 @@ macro_rules! define_mixed_radix_neon_f_rdft {
 
                     // here LLVM doesn't "see" NeonStoreF as the same type returned by output
                     // so we need to force cast it onwards to the same type
-                    let mut twiddles = [NeonStoreF::default(); COMPLEX_ROW_COUNT - 1];
-                    for i in 0..COMPLEX_ROW_COUNT - 1 {
+                    let mut twiddles = [NeonStoreF::default(); TWIDDLES_PER_COLUMN];
+                    for i in 0..TWIDDLES_PER_COLUMN {
                         twiddles[i] = twiddle_chunk[i];
                     }
 
                     for i in 1..COMPLEX_ROW_COUNT {
-                        let twiddle = twiddles[i - 1];
-                        let output = NeonStoreF::$mul(output[i], twiddle);
+                        let output = unsafe { $twiddle::mul(output[i], &twiddles, i - 1) };
                         unsafe {
                             output.write(complex.get_unchecked_mut(index_base + len_per_row * i..))
                         }
@@ -589,15 +590,14 @@ macro_rules! define_mixed_radix_neon_f_rdft {
 
                     // here LLVM doesn't "see" NeonStoreF as the same type returned by output
                     // so we need to force cast it onwards to the same type
-                    let mut twiddles = [NeonStoreF::default(); COMPLEX_ROW_COUNT - 1];
-                    for i in 0..COMPLEX_ROW_COUNT - 1 {
+                    let mut twiddles = [NeonStoreF::default(); TWIDDLES_PER_COLUMN];
+                    for i in 0..TWIDDLES_PER_COLUMN {
                         twiddles[i] = final_twiddle_chunk[i];
                     }
 
                     // for the remaining rows, apply twiddle factors and then write back to memory
                     for i in 1..COMPLEX_ROW_COUNT {
-                        let twiddle = twiddles[i - 1];
-                        let output = NeonStoreF::$mul(output[i], twiddle);
+                        let output = unsafe { $twiddle::mul(output[i], &twiddles, i - 1) };
                         unsafe {
                             output.write_lo(
                                 complex
@@ -716,7 +716,7 @@ define_mixed_radix_neon_f_rdft!(
     ColumnRdftButterfly3f,
     3,
     2,
-    mul_by_complex
+    SplitTwiddleF
 );
 #[cfg(feature = "fcma")]
 define_mixed_radix_neon_f_rdft!(
@@ -725,7 +725,7 @@ define_mixed_radix_neon_f_rdft!(
     ColumnRdftButterfly3f,
     3,
     2,
-    fcmul_fcma
+    FcmaTwiddleF
 );
 define_mixed_radix_neon_d_rdft!(
     NeonR2CMixedRadix3d,
@@ -751,7 +751,7 @@ define_mixed_radix_neon_f_rdft!(
     ColumnRdftButterfly5f,
     5,
     3,
-    mul_by_complex
+    SplitTwiddleF
 );
 #[cfg(feature = "fcma")]
 define_mixed_radix_neon_f_rdft!(
@@ -760,7 +760,7 @@ define_mixed_radix_neon_f_rdft!(
     ColumnRdftButterfly5f,
     5,
     3,
-    fcmul_fcma
+    FcmaTwiddleF
 );
 define_mixed_radix_neon_d_rdft!(
     NeonR2CMixedRadix5d,
@@ -786,7 +786,7 @@ define_mixed_radix_neon_f_rdft!(
     ColumnRdftButterfly7f,
     7,
     4,
-    mul_by_complex
+    SplitTwiddleF
 );
 #[cfg(feature = "fcma")]
 define_mixed_radix_neon_f_rdft!(
@@ -795,7 +795,7 @@ define_mixed_radix_neon_f_rdft!(
     ColumnRdftButterfly7f,
     7,
     4,
-    fcmul_fcma
+    FcmaTwiddleF
 );
 define_mixed_radix_neon_d_rdft!(
     NeonR2CMixedRadix7d,
@@ -821,7 +821,7 @@ define_mixed_radix_neon_f_rdft!(
     ColumnRdftButterfly9f,
     9,
     5,
-    mul_by_complex
+    SplitTwiddleF
 );
 #[cfg(feature = "fcma")]
 define_mixed_radix_neon_f_rdft!(
@@ -830,7 +830,7 @@ define_mixed_radix_neon_f_rdft!(
     ColumnRdftButterfly9f,
     9,
     5,
-    fcmul_fcma
+    FcmaTwiddleF
 );
 define_mixed_radix_neon_d_rdft!(
     NeonR2CMixedRadix9d,
@@ -856,7 +856,7 @@ define_mixed_radix_neon_f_rdft!(
     ColumnRdftButterfly11f,
     11,
     6,
-    mul_by_complex
+    SplitTwiddleF
 );
 #[cfg(feature = "fcma")]
 define_mixed_radix_neon_f_rdft!(
@@ -865,7 +865,7 @@ define_mixed_radix_neon_f_rdft!(
     ColumnRdftButterfly11f,
     11,
     6,
-    fcmul_fcma
+    FcmaTwiddleF
 );
 define_mixed_radix_neon_d_rdft!(
     NeonR2CMixedRadix11d,
@@ -891,7 +891,7 @@ define_mixed_radix_neon_f_rdft!(
     ColumnRdftButterfly13f,
     13,
     7,
-    mul_by_complex
+    SplitTwiddleF
 );
 #[cfg(feature = "fcma")]
 define_mixed_radix_neon_f_rdft!(
@@ -900,7 +900,7 @@ define_mixed_radix_neon_f_rdft!(
     ColumnRdftButterfly13f,
     13,
     7,
-    fcmul_fcma
+    FcmaTwiddleF
 );
 define_mixed_radix_neon_d_rdft!(
     NeonR2CMixedRadix13d,

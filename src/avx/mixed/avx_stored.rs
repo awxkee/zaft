@@ -356,6 +356,30 @@ impl AvxStoreD {
         }
     }
 
+    /// Splits packed twiddles into `[re, re, ..]` and `[im, im, ..]` for [`Self::mul_by_split`].
+    #[inline(always)]
+    pub(crate) fn split(self) -> [AvxStoreD; 2] {
+        // Runs at plan time from constructors that are not `target_feature` functions.
+        unsafe {
+            [
+                AvxStoreD::raw(_mm256_movedup_pd(self.v)),
+                AvxStoreD::raw(_mm256_permute_pd::<0b1111>(self.v)),
+            ]
+        }
+    }
+
+    /// [`Self::mul_by_complex`] by a twiddle from [`Self::split`]: one shuffle instead of three.
+    #[inline]
+    #[target_feature(enable = "avx2", enable = "fma")]
+    pub(crate) fn mul_by_split(self, twiddle: [AvxStoreD; 2]) -> Self {
+        let swapped = _mm256_permute_pd::<0b0101>(self.v);
+        AvxStoreD::raw(_mm256_fmaddsub_pd(
+            self.v,
+            twiddle[0].v,
+            _mm256_mul_pd(swapped, twiddle[1].v),
+        ))
+    }
+
     #[inline]
     #[target_feature(enable = "avx2", enable = "fma")]
     pub(crate) fn mul_by_complex(self, other: AvxStoreD) -> Self {

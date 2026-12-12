@@ -32,6 +32,7 @@ use crate::avx::butterflies::shared::{boring_avx_butterfly, gen_butterfly_twiddl
 use crate::avx::mixed::{AvxStoreF, ColumnButterfly10f};
 use crate::avx::transpose::transpose_f32x2_4x4_aos;
 use crate::store::BidirectionalStore;
+use crate::util::heap_array;
 use crate::{FftDirection, FftExecutor, ZaftError};
 use num_complex::Complex;
 use std::mem::MaybeUninit;
@@ -39,7 +40,7 @@ use std::mem::MaybeUninit;
 pub(crate) struct AvxButterfly100f {
     direction: FftDirection,
     bf10: ColumnButterfly10f,
-    twiddles: Box<[AvxStoreF; 27]>,
+    twiddles: Box<[[AvxStoreF; 2]; 27]>,
 }
 
 impl AvxButterfly100f {
@@ -51,7 +52,12 @@ impl AvxButterfly100f {
     pub(crate) fn new_init(fft_direction: FftDirection) -> Self {
         Self {
             direction: fft_direction,
-            twiddles: Box::new(gen_butterfly_twiddles_f32(10, 10, fft_direction, 100)),
+            twiddles: heap_array(
+                gen_butterfly_twiddles_f32(10, 10, fft_direction, 100)
+                    .iter()
+                    .map(|x| x.split())
+                    .collect(),
+            ),
             bf10: ColumnButterfly10f::new(fft_direction),
         }
     }
@@ -74,9 +80,9 @@ impl AvxButterfly100f {
 
                 rows = self.bf10.exec(rows);
 
-                let q1 = AvxStoreF::mul_by_complex(rows[1], self.twiddles[9 * k]);
-                let q2 = AvxStoreF::mul_by_complex(rows[2], self.twiddles[9 * k + 1]);
-                let q3 = AvxStoreF::mul_by_complex(rows[3], self.twiddles[9 * k + 2]);
+                let q1 = AvxStoreF::mul_by_split(rows[1], self.twiddles[9 * k]);
+                let q2 = AvxStoreF::mul_by_split(rows[2], self.twiddles[9 * k + 1]);
+                let q3 = AvxStoreF::mul_by_split(rows[3], self.twiddles[9 * k + 2]);
                 let t = transpose_f32x2_4x4_aos([rows[0], q1, q2, q3]);
                 t[0].write_u(scratch.get_unchecked_mut(k * 4 * 10..));
                 t[1].write_u(scratch.get_unchecked_mut((k * 4 + 1) * 10..));
@@ -84,19 +90,19 @@ impl AvxButterfly100f {
                 t[3].write_u(scratch.get_unchecked_mut((k * 4 + 3) * 10..));
 
                 for i in 1..2 {
-                    let q0 = AvxStoreF::mul_by_complex(
+                    let q0 = AvxStoreF::mul_by_split(
                         rows[i * 4],
                         self.twiddles[(i - 1) * 4 + 3 + 9 * k],
                     );
-                    let q1 = AvxStoreF::mul_by_complex(
+                    let q1 = AvxStoreF::mul_by_split(
                         rows[i * 4 + 1],
                         self.twiddles[(i - 1) * 4 + 4 + 9 * k],
                     );
-                    let q2 = AvxStoreF::mul_by_complex(
+                    let q2 = AvxStoreF::mul_by_split(
                         rows[i * 4 + 2],
                         self.twiddles[(i - 1) * 4 + 5 + 9 * k],
                     );
-                    let q3 = AvxStoreF::mul_by_complex(
+                    let q3 = AvxStoreF::mul_by_split(
                         rows[i * 4 + 3],
                         self.twiddles[(i - 1) * 4 + 6 + 9 * k],
                     );
@@ -109,11 +115,11 @@ impl AvxButterfly100f {
 
                 {
                     let i = 2;
-                    let q0 = AvxStoreF::mul_by_complex(
+                    let q0 = AvxStoreF::mul_by_split(
                         rows[i * 4],
                         self.twiddles[(i - 1) * 4 + 3 + 9 * k],
                     );
-                    let q1 = AvxStoreF::mul_by_complex(
+                    let q1 = AvxStoreF::mul_by_split(
                         rows[i * 4 + 1],
                         self.twiddles[(i - 1) * 4 + 4 + 9 * k],
                     );
@@ -138,27 +144,27 @@ impl AvxButterfly100f {
 
                 rows = self.bf10.exec(rows);
 
-                let q1 = AvxStoreF::mul_by_complex(rows[1], self.twiddles[9 * k]);
-                let q2 = AvxStoreF::mul_by_complex(rows[2], self.twiddles[9 * k + 1]);
-                let q3 = AvxStoreF::mul_by_complex(rows[3], self.twiddles[9 * k + 2]);
+                let q1 = AvxStoreF::mul_by_split(rows[1], self.twiddles[9 * k]);
+                let q2 = AvxStoreF::mul_by_split(rows[2], self.twiddles[9 * k + 1]);
+                let q3 = AvxStoreF::mul_by_split(rows[3], self.twiddles[9 * k + 2]);
                 let t = transpose_f32x2_4x4_aos([rows[0], q1, q2, q3]);
                 t[0].write_u(scratch.get_unchecked_mut(k * 4 * 10..));
                 t[1].write_u(scratch.get_unchecked_mut((k * 4 + 1) * 10..));
 
                 for i in 1..2 {
-                    let q0 = AvxStoreF::mul_by_complex(
+                    let q0 = AvxStoreF::mul_by_split(
                         rows[i * 4],
                         self.twiddles[(i - 1) * 4 + 3 + 9 * k],
                     );
-                    let q1 = AvxStoreF::mul_by_complex(
+                    let q1 = AvxStoreF::mul_by_split(
                         rows[i * 4 + 1],
                         self.twiddles[(i - 1) * 4 + 4 + 9 * k],
                     );
-                    let q2 = AvxStoreF::mul_by_complex(
+                    let q2 = AvxStoreF::mul_by_split(
                         rows[i * 4 + 2],
                         self.twiddles[(i - 1) * 4 + 5 + 9 * k],
                     );
-                    let q3 = AvxStoreF::mul_by_complex(
+                    let q3 = AvxStoreF::mul_by_split(
                         rows[i * 4 + 3],
                         self.twiddles[(i - 1) * 4 + 6 + 9 * k],
                     );
@@ -169,11 +175,11 @@ impl AvxButterfly100f {
 
                 {
                     let i = 2;
-                    let q0 = AvxStoreF::mul_by_complex(
+                    let q0 = AvxStoreF::mul_by_split(
                         rows[i * 4],
                         self.twiddles[(i - 1) * 4 + 3 + 9 * k],
                     );
-                    let q1 = AvxStoreF::mul_by_complex(
+                    let q1 = AvxStoreF::mul_by_split(
                         rows[i * 4 + 1],
                         self.twiddles[(i - 1) * 4 + 4 + 9 * k],
                     );

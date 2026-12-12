@@ -78,8 +78,8 @@ pub(crate) use butterflies::{
     NeonButterfly121f, NeonButterfly125d, NeonButterfly125f, NeonButterfly128d, NeonButterfly128f,
     NeonButterfly144d, NeonButterfly144f, NeonButterfly169d, NeonButterfly169f, NeonButterfly192d,
     NeonButterfly192f, NeonButterfly216d, NeonButterfly216f, NeonButterfly243d, NeonButterfly243f,
-    NeonButterfly256d, NeonButterfly256f, NeonButterfly512f, NeonButterfly1024f,
-    NeonButterfly2048f,
+    NeonButterfly256d, NeonButterfly256f, NeonButterfly512d, NeonButterfly512f, NeonButterfly1024d,
+    NeonButterfly1024f, NeonButterfly2048f,
 };
 #[cfg(feature = "fcma")]
 pub(crate) use butterflies::{
@@ -105,9 +105,9 @@ pub(crate) use butterflies::{
     NeonFcmaButterfly128d, NeonFcmaButterfly128f, NeonFcmaButterfly144d, NeonFcmaButterfly144f,
     NeonFcmaButterfly169d, NeonFcmaButterfly169f, NeonFcmaButterfly192d, NeonFcmaButterfly192f,
     NeonFcmaButterfly216d, NeonFcmaButterfly216f, NeonFcmaButterfly243d, NeonFcmaButterfly243f,
-    NeonFcmaButterfly256d, NeonFcmaButterfly256f, NeonFcmaButterfly512f,
-    NeonFcmaForwardButterfly1024f, NeonFcmaForwardButterfly2048f, NeonFcmaInverseButterfly1024f,
-    NeonFcmaInverseButterfly2048f,
+    NeonFcmaButterfly256d, NeonFcmaButterfly256f, NeonFcmaButterfly512d, NeonFcmaButterfly512f,
+    NeonFcmaButterfly1024d, NeonFcmaForwardButterfly1024f, NeonFcmaForwardButterfly2048f,
+    NeonFcmaInverseButterfly1024f, NeonFcmaInverseButterfly2048f,
 };
 pub(crate) use c2r::C2RNeonTwiddles;
 pub(crate) use c2r_expand::NeonC2RExpanderF;
@@ -119,7 +119,7 @@ pub(crate) use mixed::{
     NeonMixedRadix6, NeonMixedRadix6f, NeonMixedRadix7, NeonMixedRadix7f, NeonMixedRadix8,
     NeonMixedRadix8f, NeonMixedRadix9, NeonMixedRadix9f, NeonMixedRadix10, NeonMixedRadix10f,
     NeonMixedRadix11, NeonMixedRadix11f, NeonMixedRadix12, NeonMixedRadix12f, NeonMixedRadix13,
-    NeonMixedRadix13f,
+    NeonMixedRadix13f, NeonMixedRadix16, NeonMixedRadix16f,
 };
 #[cfg(feature = "fcma")]
 pub(crate) use mixed::{
@@ -134,13 +134,14 @@ pub(crate) use mixed::{
 };
 #[cfg(feature = "fcma")]
 pub(crate) use mixed::{
-    NeonFcmaForwardMixedRadix4f, NeonFcmaForwardMixedRadix8f, NeonFcmaInverseMixedRadix4f,
-    NeonFcmaInverseMixedRadix8f, NeonFcmaMixedRadix2, NeonFcmaMixedRadix2f, NeonFcmaMixedRadix3,
-    NeonFcmaMixedRadix3f, NeonFcmaMixedRadix4, NeonFcmaMixedRadix5, NeonFcmaMixedRadix5f,
-    NeonFcmaMixedRadix6, NeonFcmaMixedRadix6f, NeonFcmaMixedRadix7, NeonFcmaMixedRadix7f,
-    NeonFcmaMixedRadix8, NeonFcmaMixedRadix9, NeonFcmaMixedRadix9f, NeonFcmaMixedRadix10,
-    NeonFcmaMixedRadix10f, NeonFcmaMixedRadix11, NeonFcmaMixedRadix11f, NeonFcmaMixedRadix12,
-    NeonFcmaMixedRadix12f, NeonFcmaMixedRadix13, NeonFcmaMixedRadix13f,
+    NeonFcmaForwardMixedRadix4f, NeonFcmaForwardMixedRadix8f, NeonFcmaForwardMixedRadix16f,
+    NeonFcmaInverseMixedRadix4f, NeonFcmaInverseMixedRadix8f, NeonFcmaInverseMixedRadix16f,
+    NeonFcmaMixedRadix2, NeonFcmaMixedRadix2f, NeonFcmaMixedRadix3, NeonFcmaMixedRadix3f,
+    NeonFcmaMixedRadix4, NeonFcmaMixedRadix5, NeonFcmaMixedRadix5f, NeonFcmaMixedRadix6,
+    NeonFcmaMixedRadix6f, NeonFcmaMixedRadix7, NeonFcmaMixedRadix7f, NeonFcmaMixedRadix8,
+    NeonFcmaMixedRadix9, NeonFcmaMixedRadix9f, NeonFcmaMixedRadix10, NeonFcmaMixedRadix10f,
+    NeonFcmaMixedRadix11, NeonFcmaMixedRadix11f, NeonFcmaMixedRadix12, NeonFcmaMixedRadix12f,
+    NeonFcmaMixedRadix13, NeonFcmaMixedRadix13f, NeonFcmaMixedRadix16,
 };
 pub(crate) use mixed::{
     NeonR2CMixedRadix3d, NeonR2CMixedRadix3f, NeonR2CMixedRadix5d, NeonR2CMixedRadix5f,

@@ -46,10 +46,10 @@ pub(super) use butterflies::{
     ColumnButterfly18f, ColumnButterfly32d, ColumnButterfly32f,
 };
 pub(crate) use mixed_radix::{
-    Avx512vlMixedRadix8d, Avx512vlMixedRadix8f, Avx512vlMixedRadix12f, AvxMixedRadix2f,
-    AvxMixedRadix3f, AvxMixedRadix4f, AvxMixedRadix5f, AvxMixedRadix6f, AvxMixedRadix7f,
-    AvxMixedRadix8f, AvxMixedRadix9f, AvxMixedRadix10f, AvxMixedRadix11f, AvxMixedRadix12f,
-    AvxMixedRadix13f,
+    Avx512vlMixedRadix8d, Avx512vlMixedRadix8f, Avx512vlMixedRadix12f, Avx512vlMixedRadix16d,
+    Avx512vlMixedRadix16f, AvxMixedRadix2f, AvxMixedRadix3f, AvxMixedRadix4f, AvxMixedRadix5f,
+    AvxMixedRadix6f, AvxMixedRadix7f, AvxMixedRadix8f, AvxMixedRadix9f, AvxMixedRadix10f,
+    AvxMixedRadix11f, AvxMixedRadix12f, AvxMixedRadix13f,
 };
 pub(crate) use mixed_radix::{
     AvxMixedRadix2d, AvxMixedRadix3d, AvxMixedRadix4d, AvxMixedRadix5d, AvxMixedRadix6d,

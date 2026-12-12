@@ -33,6 +33,7 @@ use crate::avx::mixed::{AvxStoreF, ColumnButterfly6f, ColumnButterfly12f};
 use crate::avx::transpose::transpose_f32x2_4x4_aos;
 use crate::avx::util::shuffle;
 use crate::store::BidirectionalStore;
+use crate::util::heap_array;
 use crate::{FftDirection, FftExecutor, ZaftError};
 use num_complex::Complex;
 use std::arch::x86_64::*;
@@ -97,7 +98,7 @@ pub(crate) struct AvxButterfly72f {
     direction: FftDirection,
     bf6: ColumnButterfly6f,
     bf12: ColumnButterfly12f,
-    twiddles: Box<[AvxStoreF; 21]>,
+    twiddles: Box<[[AvxStoreF; 2]; 15]>,
 }
 
 impl AvxButterfly72f {
@@ -109,7 +110,12 @@ impl AvxButterfly72f {
     pub(crate) fn new_init(fft_direction: FftDirection) -> Self {
         Self {
             direction: fft_direction,
-            twiddles: Box::new(gen_butterfly_twiddles_f32(12, 6, fft_direction, 72)),
+            twiddles: heap_array(
+                gen_butterfly_twiddles_f32(12, 6, fft_direction, 72)
+                    .iter()
+                    .map(|x| x.split())
+                    .collect(),
+            ),
             bf6: ColumnButterfly6f::new(fft_direction),
             bf12: ColumnButterfly12f::new(fft_direction),
         }
@@ -128,7 +134,7 @@ impl AvxButterfly72f {
         }
         let mut mid0 = self.bf6.exec(rows0);
         for r in 1..6 {
-            mid0[r] = AvxStoreF::mul_by_complex(mid0[r], self.twiddles[r - 1]);
+            mid0[r] = AvxStoreF::mul_by_split(mid0[r], self.twiddles[r - 1]);
         }
 
         let mut rows1 = [AvxStoreF::zero(); 6];
@@ -137,7 +143,7 @@ impl AvxButterfly72f {
         }
         let mut mid1 = self.bf6.exec(rows1);
         for r in 1..6 {
-            mid1[r] = AvxStoreF::mul_by_complex(mid1[r], self.twiddles[r - 1 + 5]);
+            mid1[r] = AvxStoreF::mul_by_split(mid1[r], self.twiddles[r - 1 + 5]);
         }
 
         let mut rows2 = [AvxStoreF::zero(); 6];
@@ -146,7 +152,7 @@ impl AvxButterfly72f {
         }
         let mut mid2 = self.bf6.exec(rows2);
         for r in 1..6 {
-            mid2[r] = AvxStoreF::mul_by_complex(mid2[r], self.twiddles[r - 1 + 10]);
+            mid2[r] = AvxStoreF::mul_by_split(mid2[r], self.twiddles[r - 1 + 10]);
         }
 
         let (transposed0, transposed1) = transpose_12x6_to_6x12_f32(mid0, mid1, mid2);

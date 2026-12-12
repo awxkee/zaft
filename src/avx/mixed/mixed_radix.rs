@@ -30,6 +30,8 @@
 
 #[path = "even_r2c.rs"]
 mod even_r2c;
+#[path = "even_r2c_f.rs"]
+mod even_r2c_f;
 
 use crate::avx::mixed::avx_stored::{AvxMaskD, AvxStoreD};
 use crate::avx::mixed::avx_storef::{AvxMaskF, AvxStoreF};
@@ -39,7 +41,7 @@ use crate::avx::mixed::butterflies::{
     ColumnButterfly7d, ColumnButterfly7f, ColumnButterfly8d, ColumnButterfly8f, ColumnButterfly9d,
     ColumnButterfly9f, ColumnButterfly10d, ColumnButterfly10f, ColumnButterfly11d,
     ColumnButterfly11f, ColumnButterfly12d, ColumnButterfly12f, ColumnButterfly13d,
-    ColumnButterfly13f,
+    ColumnButterfly13f, ColumnButterfly16d, ColumnButterfly16f,
 };
 use crate::err::try_vec;
 use crate::transpose::{TransposeExecutor, TransposeFactory};
@@ -483,6 +485,26 @@ macro_rules! define_mixed_radixd {
             fn destructive_scratch_length(&self) -> usize {
                 self.oof_width_scratch_length
             }
+
+            fn column_stage(&self) -> Option<&dyn crate::fused_stages::ColumnStage<f64>> {
+                Some(self)
+            }
+        }
+
+        impl crate::fused_stages::ColumnStage<f64> for $mx_type {
+            #[allow(unused_unsafe)]
+            fn process_columns(&self, chunk: &mut [Complex<f64>]) {
+                unsafe { self.process_columns_in_place(chunk) }
+            }
+
+            #[allow(unused_unsafe)]
+            fn process_columns_out_of_place(&self, src: &[Complex<f64>], dst: &mut [Complex<f64>]) {
+                unsafe { self.process_columns_oof(src, dst) }
+            }
+
+            fn child(&self) -> &Arc<dyn FftExecutor<f64> + Send + Sync> {
+                &self.width_executor
+            }
         }
     };
 }
@@ -916,6 +938,26 @@ macro_rules! define_mixed_radixf {
             fn destructive_scratch_length(&self) -> usize {
                 self.oof_width_scratch_length
             }
+
+            fn column_stage(&self) -> Option<&dyn crate::fused_stages::ColumnStage<f32>> {
+                Some(self)
+            }
+        }
+
+        impl crate::fused_stages::ColumnStage<f32> for $mx_type {
+            #[allow(unused_unsafe)]
+            fn process_columns(&self, chunk: &mut [Complex<f32>]) {
+                unsafe { self.process_columns_in_place(chunk) }
+            }
+
+            #[allow(unused_unsafe)]
+            fn process_columns_out_of_place(&self, src: &[Complex<f32>], dst: &mut [Complex<f32>]) {
+                unsafe { self.process_columns_oof(src, dst) }
+            }
+
+            fn child(&self) -> &Arc<dyn FftExecutor<f32> + Send + Sync> {
+                &self.width_executor
+            }
         }
     };
 }
@@ -1321,6 +1363,26 @@ macro_rules! define_mixed_radix_streaming_f {
             fn destructive_scratch_length(&self) -> usize {
                 self.oof_width_scratch_length
             }
+
+            fn column_stage(&self) -> Option<&dyn crate::fused_stages::ColumnStage<f32>> {
+                Some(self)
+            }
+        }
+
+        impl crate::fused_stages::ColumnStage<f32> for $mx_type {
+            #[allow(unused_unsafe)]
+            fn process_columns(&self, chunk: &mut [Complex<f32>]) {
+                unsafe { self.process_columns_in_place(chunk) }
+            }
+
+            #[allow(unused_unsafe)]
+            fn process_columns_out_of_place(&self, src: &[Complex<f32>], dst: &mut [Complex<f32>]) {
+                unsafe { self.process_columns_oof(src, dst) }
+            }
+
+            fn child(&self) -> &Arc<dyn FftExecutor<f32> + Send + Sync> {
+                &self.width_executor
+            }
         }
     };
 }
@@ -1367,6 +1429,18 @@ define_mixed_radix_streaming_f!(
 );
 define_mixed_radixd!(AvxMixedRadix13d, ColumnButterfly13d, "avx2,fma", 13);
 define_mixed_radix_streaming_f!(AvxMixedRadix13f, ColumnButterfly13f, "avx2,fma", 13);
+define_mixed_radixd!(
+    Avx512vlMixedRadix16d,
+    ColumnButterfly16d,
+    "avx2,fma,avx512f,avx512vl",
+    16
+);
+define_mixed_radix_streaming_f!(
+    Avx512vlMixedRadix16f,
+    ColumnButterfly16f,
+    "avx2,fma,avx512f,avx512vl",
+    16
+);
 
 #[cfg(test)]
 mod tests {

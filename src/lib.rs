@@ -55,6 +55,7 @@ mod factory;
 mod factory64;
 mod fast_divider;
 mod fast_divider_u128;
+mod fused_stages;
 mod good_thomas;
 #[cfg(not(target_arch = "wasm32"))]
 mod good_thomas_small;
@@ -62,6 +63,7 @@ mod mixed_radix;
 mod mla;
 #[cfg(all(target_arch = "aarch64", feature = "neon"))]
 mod neon;
+mod plan_cost;
 mod prime_factors;
 mod r2c;
 #[cfg(not(target_arch = "wasm32"))]
@@ -307,6 +309,12 @@ pub trait FftExecutor<T> {
     /// between crate versions or algorithm implementations.
     /// Always query this value dynamically.
     fn destructive_scratch_length(&self) -> usize;
+    /// The column pass of this transform when it is a mixed-radix stage;
+    /// internal to the planner.
+    #[doc(hidden)]
+    fn column_stage(&self) -> Option<&dyn fused_stages::ColumnStage<T>> {
+        None
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -506,6 +514,11 @@ impl Zaft {
     {
         let factorization = &prime_factors.factorization;
         let product = factorization.iter().map(|&x| x.0.pow(x.1)).product::<u64>();
+
+        let _rule_scope = plan_cost::rule_scope::<T>(product as usize);
+        if let Some(plan) = plan_cost::plan_by_cost(product as usize, direction)? {
+            return Ok(plan);
+        }
 
         let (n_length, q_length) = if product <= 529 {
             match can_be_two_factors(factorization) {

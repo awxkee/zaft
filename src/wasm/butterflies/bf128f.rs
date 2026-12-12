@@ -29,6 +29,7 @@
 #![allow(clippy::needless_range_loop)]
 
 use crate::store::BidirectionalStore;
+use crate::util::heap_array;
 use crate::wasm::column::ColumnButterfly16f;
 use crate::wasm::store::WasmStoreF;
 use crate::wasm::transpose::transpose_f32x2_2x8;
@@ -47,7 +48,7 @@ impl WasmButterfly128f {
     pub(crate) fn new(fft_direction: FftDirection) -> Self {
         Self {
             direction: fft_direction,
-            twiddles: Box::new(gen_butterfly_twiddles_f32(16, 8, fft_direction, 128)),
+            twiddles: heap_array(gen_butterfly_twiddles_f32(16, 8, fft_direction, 128)),
             bf16: ColumnButterfly16f::new(fft_direction),
         }
     }

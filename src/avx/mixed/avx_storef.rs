@@ -532,6 +532,30 @@ impl AvxStoreF {
         }
     }
 
+    /// Splits packed twiddles into `[re, re, ..]` and `[im, im, ..]` for [`Self::mul_by_split`].
+    #[inline(always)]
+    pub(crate) fn split(self) -> [AvxStoreF; 2] {
+        unsafe {
+            [
+                AvxStoreF::raw(_mm256_moveldup_ps(self.v)),
+                AvxStoreF::raw(_mm256_movehdup_ps(self.v)),
+            ]
+        }
+    }
+
+    /// [`Self::mul_by_complex`] by a twiddle from [`Self::split`]: one shuffle instead of three.
+    #[inline(always)]
+    pub(crate) fn mul_by_split(self, twiddle: [AvxStoreF; 2]) -> Self {
+        unsafe {
+            let swapped = _mm256_permute_ps::<0b10110001>(self.v);
+            AvxStoreF::raw(_mm256_fmaddsub_ps(
+                self.v,
+                twiddle[0].v,
+                _mm256_mul_ps(swapped, twiddle[1].v),
+            ))
+        }
+    }
+
     #[inline(always)]
     pub(crate) fn mul_by_complex(self, other: AvxStoreF) -> Self {
         AvxStoreF {

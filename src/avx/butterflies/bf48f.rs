@@ -28,11 +28,12 @@
  */
 #![allow(clippy::needless_range_loop)]
 
-use crate::avx::butterflies::gen_butterfly_twiddles_interleaved_columns_f32;
 use crate::avx::butterflies::shared::boring_avx_butterfly;
+use crate::avx::butterflies::shared::gen_butterfly_twiddles_interleaved_columns_f32;
 use crate::avx::mixed::{AvxStoreF, ColumnButterfly4f, ColumnButterfly12f};
 use crate::avx::transpose::avx_transpose_f32x2_4x4_impl;
 use crate::store::BidirectionalStore;
+use crate::util::inline_array;
 use crate::{FftDirection, FftExecutor, ZaftError};
 use num_complex::Complex;
 
@@ -52,9 +53,12 @@ impl AvxButterfly48f {
     pub(crate) fn new_init(fft_direction: FftDirection) -> Self {
         Self {
             direction: fft_direction,
-            twiddles: unsafe {
-                gen_butterfly_twiddles_interleaved_columns_f32!(4, 12, 0, fft_direction)
-            },
+            twiddles: inline_array(gen_butterfly_twiddles_interleaved_columns_f32(
+                4,
+                12,
+                0,
+                fft_direction,
+            )),
             bf12: ColumnButterfly12f::new(fft_direction),
             bf4: ColumnButterfly4f::new(fft_direction),
         }

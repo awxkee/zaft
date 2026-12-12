@@ -36,7 +36,7 @@ use num_traits::MulAdd;
 
 const RADIX: usize = 8;
 
-impl FusedEvenR2cPlan for AvxMixedRadix8d {
+impl FusedEvenR2cPlan<f64> for AvxMixedRadix8d {
     fn execute_even_r2c(
         &self,
         output: &mut [Complex<f64>],

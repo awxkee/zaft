@@ -32,6 +32,7 @@ use crate::avx::butterflies::shared::{boring_avx_butterfly, gen_butterfly_twiddl
 use crate::avx::mixed::{AvxStoreD, ColumnButterfly3d, ColumnButterfly7d};
 use crate::avx::transpose::avx_transpose_f64x2_4x4_impl;
 use crate::store::BidirectionalStore;
+use crate::util::inline_array;
 use crate::{FftDirection, FftExecutor, ZaftError};
 use num_complex::Complex;
 use std::arch::x86_64::_mm256_undefined_pd;
@@ -40,7 +41,7 @@ pub(crate) struct AvxButterfly21d {
     direction: FftDirection,
     bf3: ColumnButterfly3d,
     bf7: ColumnButterfly7d,
-    twiddles: [AvxStoreD; 8],
+    twiddles: [[AvxStoreD; 2]; 8],
 }
 
 impl AvxButterfly21d {
@@ -52,7 +53,12 @@ impl AvxButterfly21d {
     pub(crate) fn new_init(fft_direction: FftDirection) -> Self {
         Self {
             direction: fft_direction,
-            twiddles: gen_butterfly_twiddles_f64(7, 3, fft_direction, 21),
+            twiddles: inline_array(
+                gen_butterfly_twiddles_f64(7, 3, fft_direction, 21)
+                    .iter()
+                    .map(|x| x.split())
+                    .collect(),
+            ),
             bf3: ColumnButterfly3d::new(fft_direction),
             bf7: ColumnButterfly7d::new(fft_direction),
         }
@@ -127,10 +133,10 @@ impl AvxButterfly21d {
         rows3 = self.bf3.exec(rows3);
 
         for i in 1..3 {
-            rows0[i] = AvxStoreD::mul_by_complex(rows0[i], self.twiddles[i - 1]);
-            rows1[i] = AvxStoreD::mul_by_complex(rows1[i], self.twiddles[i - 1 + 2]);
-            rows2[i] = AvxStoreD::mul_by_complex(rows2[i], self.twiddles[i - 1 + 4]);
-            rows3[i] = AvxStoreD::mul_by_complex(rows3[i], self.twiddles[i - 1 + 6]);
+            rows0[i] = AvxStoreD::mul_by_split(rows0[i], self.twiddles[i - 1]);
+            rows1[i] = AvxStoreD::mul_by_split(rows1[i], self.twiddles[i - 1 + 2]);
+            rows2[i] = AvxStoreD::mul_by_split(rows2[i], self.twiddles[i - 1 + 4]);
+            rows3[i] = AvxStoreD::mul_by_split(rows3[i], self.twiddles[i - 1 + 6]);
         }
 
         let transposed = transpose_7x3(rows0, rows1, rows2, rows3);

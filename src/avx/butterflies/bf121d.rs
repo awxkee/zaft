@@ -32,6 +32,7 @@ use crate::avx::butterflies::shared::{boring_avx_butterfly, gen_butterfly_twiddl
 use crate::avx::mixed::{AvxStoreD, ColumnButterfly11d};
 use crate::avx::transpose::transpose_f64x2_2x2d;
 use crate::store::BidirectionalStore;
+use crate::util::heap_array;
 use crate::{FftDirection, FftExecutor, ZaftError};
 use num_complex::Complex;
 use std::mem::MaybeUninit;
@@ -39,7 +40,7 @@ use std::mem::MaybeUninit;
 pub(crate) struct AvxButterfly121d {
     direction: FftDirection,
     bf11: ColumnButterfly11d,
-    twiddles: Box<[AvxStoreD; 60]>,
+    twiddles: Box<[[AvxStoreD; 2]; 60]>,
 }
 
 impl AvxButterfly121d {
@@ -51,7 +52,12 @@ impl AvxButterfly121d {
     fn new_init(fft_direction: FftDirection) -> Self {
         Self {
             direction: fft_direction,
-            twiddles: Box::new(gen_butterfly_twiddles_f64(11, 11, fft_direction, 121)),
+            twiddles: heap_array(
+                gen_butterfly_twiddles_f64(11, 11, fft_direction, 121)
+                    .iter()
+                    .map(|x| x.split())
+                    .collect(),
+            ),
             bf11: ColumnButterfly11d::new(fft_direction),
         }
     }
@@ -74,17 +80,17 @@ impl AvxButterfly121d {
 
                 rows = self.bf11.exec(rows);
 
-                let q1 = AvxStoreD::mul_by_complex(rows[1], self.twiddles[10 * k]);
+                let q1 = AvxStoreD::mul_by_split(rows[1], self.twiddles[10 * k]);
                 let t = transpose_f64x2_2x2d([rows[0], q1]);
                 t[0].write_u(scratch.get_unchecked_mut(k * 2 * 11..));
                 t[1].write_u(scratch.get_unchecked_mut((k * 2 + 1) * 11..));
 
                 for i in 1..5 {
-                    let q0 = AvxStoreD::mul_by_complex(
+                    let q0 = AvxStoreD::mul_by_split(
                         rows[i * 2],
                         self.twiddles[(i - 1) * 2 + 1 + 10 * k],
                     );
-                    let q1 = AvxStoreD::mul_by_complex(
+                    let q1 = AvxStoreD::mul_by_split(
                         rows[i * 2 + 1],
                         self.twiddles[(i - 1) * 2 + 2 + 10 * k],
                     );
@@ -95,7 +101,7 @@ impl AvxButterfly121d {
 
                 {
                     let i = 5;
-                    let q0 = AvxStoreD::mul_by_complex(
+                    let q0 = AvxStoreD::mul_by_split(
                         rows[i * 2],
                         self.twiddles[(i - 1) * 2 + 1 + 10 * k],
                     );
@@ -113,16 +119,16 @@ impl AvxButterfly121d {
 
                 rows = self.bf11.exec(rows);
 
-                let q1 = AvxStoreD::mul_by_complex(rows[1], self.twiddles[10 * k]);
+                let q1 = AvxStoreD::mul_by_split(rows[1], self.twiddles[10 * k]);
                 let t = transpose_f64x2_2x2d([rows[0], q1]);
                 t[0].write_u(scratch.get_unchecked_mut(k * 2 * 11..));
 
                 for i in 1..5 {
-                    let q0 = AvxStoreD::mul_by_complex(
+                    let q0 = AvxStoreD::mul_by_split(
                         rows[i * 2],
                         self.twiddles[(i - 1) * 2 + 1 + 10 * k],
                     );
-                    let q1 = AvxStoreD::mul_by_complex(
+                    let q1 = AvxStoreD::mul_by_split(
                         rows[i * 2 + 1],
                         self.twiddles[(i - 1) * 2 + 2 + 10 * k],
                     );
@@ -132,7 +138,7 @@ impl AvxButterfly121d {
 
                 {
                     let i = 5;
-                    let q0 = AvxStoreD::mul_by_complex(
+                    let q0 = AvxStoreD::mul_by_split(
                         rows[i * 2],
                         self.twiddles[(i - 1) * 2 + 1 + 10 * k],
                     );

@@ -28,12 +28,31 @@
  */
 use crate::prime_factors::PrimeFactors;
 use crate::r2c::R2CFftEvenInterceptor;
-#[cfg(target_arch = "wasm32")]
 use crate::r2c::R2CFftOddInterceptor;
 use crate::r2c::mixed_radix_r2c::MixedRadixR2cOdd;
 use crate::{FftDirection, FftSample, R2CFftExecutor, Zaft, ZaftError};
 use num_traits::AsPrimitive;
 use std::sync::Arc;
+
+/// Odd lengths where the complex codelet over the real input measured faster
+/// than the Rader, Bluestein or mixed-radix R2C plan (Apple M3 NEON without
+/// FCMA, AMD EPYC AVX2). Other lengths were slower or level on those hosts.
+#[cfg(not(target_arch = "wasm32"))]
+fn small_odd_uses_codelet<T: FftSample>(len: usize) -> bool {
+    let single = std::any::TypeId::of::<T>() == std::any::TypeId::of::<f32>();
+    #[cfg(all(target_arch = "x86_64", feature = "avx"))]
+    let avx = crate::util::has_valid_avx();
+    #[cfg(not(all(target_arch = "x86_64", feature = "avx")))]
+    let avx = false;
+    let neon = cfg!(all(target_arch = "aarch64", feature = "neon"));
+    match len {
+        11 | 13 | 15 | 17 | 19 | 23 => true,
+        21 | 27 | 29 | 31 | 37 => avx || (single && neon),
+        25 => single && (avx || neon),
+        35 | 41 | 49 => single && avx,
+        _ => false,
+    }
+}
 
 pub(crate) fn r2c_butterflies<T: FftSample>(
     len: usize,
@@ -110,6 +129,15 @@ where
         R2CFftEvenInterceptor::plan(len)
             .map(|x| Arc::new(x) as Arc<dyn R2CFftExecutor<T> + Send + Sync>)
     } else {
+        // A direct complex codelet over the real input beats building a Rader,
+        // Bluestein or mixed-radix stage for these lengths.
+        #[cfg(not(target_arch = "wasm32"))]
+        if small_odd_uses_codelet::<T>(len)
+            && let Some(fft) = Zaft::plan_butterfly(len, FftDirection::Forward)
+        {
+            return R2CFftOddInterceptor::install(len, fft?)
+                .map(|x| Arc::new(x) as Arc<dyn R2CFftExecutor<T> + Send + Sync>);
+        }
         let prime_factors = PrimeFactors::from_number(len as u64);
         if prime_factors.is_prime() {
             #[cfg(not(target_arch = "wasm32"))]

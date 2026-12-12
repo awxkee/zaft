@@ -34,6 +34,7 @@ use crate::avx::butterflies::shared::{
 use crate::avx::mixed::{AvxStoreF, ColumnButterfly5f};
 use crate::avx::transpose::transpose_4x5;
 use crate::store::BidirectionalStore;
+use crate::util::heap_array;
 use crate::{FftDirection, FftExecutor, ZaftError};
 use num_complex::Complex;
 use std::mem::MaybeUninit;
@@ -50,8 +51,7 @@ impl ColumnButterfly25f {
 
     #[target_feature(enable = "avx2", enable = "fma")]
     fn new_init(fft_direction: FftDirection) -> Self {
-        let old: [AvxStoreF; 20] =
-            gen_butterfly_separate_cols_twiddles_f32(5, 5, fft_direction, 25);
+        let old = gen_butterfly_separate_cols_twiddles_f32(5, 5, fft_direction, 25);
         let twiddles = [
             old[4], old[5], old[6], old[7], // s1 twiddles / s2[1] / s3[1] / s4[1]
             old[10], old[11], // s2[3], s2[4] / s3[2] / s4[2]
@@ -248,7 +248,7 @@ impl AvxButterfly125f {
     fn new_init(fft_direction: FftDirection) -> Self {
         Self {
             direction: fft_direction,
-            twiddles: Box::new(gen_butterfly_twiddles_f32(25, 5, fft_direction, 125)),
+            twiddles: heap_array(gen_butterfly_twiddles_f32(25, 5, fft_direction, 125)),
             bf25: ColumnButterfly25f::new(fft_direction),
         }
     }
