@@ -485,25 +485,20 @@ macro_rules! define_mixed_radixd {
             fn destructive_scratch_length(&self) -> usize {
                 self.oof_width_scratch_length
             }
-
-            fn column_stage(&self) -> Option<&dyn crate::fused_stages::ColumnStage<f64>> {
-                Some(self)
-            }
         }
 
         impl crate::fused_stages::ColumnStage<f64> for $mx_type {
             #[allow(unused_unsafe)]
             fn process_columns(&self, chunk: &mut [Complex<f64>]) {
+                assert_eq!(chunk.len(), FftExecutor::length(self));
                 unsafe { self.process_columns_in_place(chunk) }
             }
 
             #[allow(unused_unsafe)]
             fn process_columns_out_of_place(&self, src: &[Complex<f64>], dst: &mut [Complex<f64>]) {
+                assert_eq!(src.len(), FftExecutor::length(self));
+                assert_eq!(dst.len(), FftExecutor::length(self));
                 unsafe { self.process_columns_oof(src, dst) }
-            }
-
-            fn child(&self) -> &Arc<dyn FftExecutor<f64> + Send + Sync> {
-                &self.width_executor
             }
         }
     };
@@ -938,25 +933,20 @@ macro_rules! define_mixed_radixf {
             fn destructive_scratch_length(&self) -> usize {
                 self.oof_width_scratch_length
             }
-
-            fn column_stage(&self) -> Option<&dyn crate::fused_stages::ColumnStage<f32>> {
-                Some(self)
-            }
         }
 
         impl crate::fused_stages::ColumnStage<f32> for $mx_type {
             #[allow(unused_unsafe)]
             fn process_columns(&self, chunk: &mut [Complex<f32>]) {
+                assert_eq!(chunk.len(), FftExecutor::length(self));
                 unsafe { self.process_columns_in_place(chunk) }
             }
 
             #[allow(unused_unsafe)]
             fn process_columns_out_of_place(&self, src: &[Complex<f32>], dst: &mut [Complex<f32>]) {
+                assert_eq!(src.len(), FftExecutor::length(self));
+                assert_eq!(dst.len(), FftExecutor::length(self));
                 unsafe { self.process_columns_oof(src, dst) }
-            }
-
-            fn child(&self) -> &Arc<dyn FftExecutor<f32> + Send + Sync> {
-                &self.width_executor
             }
         }
     };
@@ -1363,25 +1353,20 @@ macro_rules! define_mixed_radix_streaming_f {
             fn destructive_scratch_length(&self) -> usize {
                 self.oof_width_scratch_length
             }
-
-            fn column_stage(&self) -> Option<&dyn crate::fused_stages::ColumnStage<f32>> {
-                Some(self)
-            }
         }
 
         impl crate::fused_stages::ColumnStage<f32> for $mx_type {
             #[allow(unused_unsafe)]
             fn process_columns(&self, chunk: &mut [Complex<f32>]) {
+                assert_eq!(chunk.len(), FftExecutor::length(self));
                 unsafe { self.process_columns_in_place(chunk) }
             }
 
             #[allow(unused_unsafe)]
             fn process_columns_out_of_place(&self, src: &[Complex<f32>], dst: &mut [Complex<f32>]) {
+                assert_eq!(src.len(), FftExecutor::length(self));
+                assert_eq!(dst.len(), FftExecutor::length(self));
                 unsafe { self.process_columns_oof(src, dst) }
-            }
-
-            fn child(&self) -> &Arc<dyn FftExecutor<f32> + Send + Sync> {
-                &self.width_executor
             }
         }
     };

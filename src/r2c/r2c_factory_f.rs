@@ -264,7 +264,13 @@ impl R2CAlgorithmFactory<f32> for f32 {
         let Some(radix) = fused_even_r2c_radix_f32(length) else {
             return Ok(None);
         };
-        let width = Zaft::strategy(length / 2 / radix, FftDirection::Forward)?;
+        let (radix, width) = match Zaft::power_of_two_split(length / 2, FftDirection::Forward)? {
+            Some((radix, child)) => (radix, child.executor),
+            None => (
+                radix,
+                Zaft::strategy(length / 2 / radix, FftDirection::Forward)?,
+            ),
+        };
         Ok(Some(if radix == 4 {
             Arc::new(FusedEvenR2c::new(Radix4::new(width)?)?)
         } else {

@@ -35,61 +35,132 @@
 //! place: the composition of all the per-level transpositions.
 use crate::err::try_vec;
 use crate::transpose::{TransposeExecutor, TransposeFactory};
-use crate::util::validate_scratch;
+use crate::util::{validate_oof_sizes, validate_scratch};
 use crate::{FftDirection, FftExecutor, ZaftError};
 use num_complex::Complex;
 use num_traits::Zero;
 use std::sync::Arc;
 
-/// The column pass of a mixed-radix stage, without its child and transposition.
-pub trait ColumnStage<T> {
-    /// Applies the butterflies and twiddles down the columns of one
-    /// `length()`-sized chunk, in place.
+/// A mixed-radix stage that can run its column pass alone, without its
+/// child and transposition.
+pub(crate) trait ColumnStage<T>: FftExecutor<T> {
+    /// Applies the butterflies and twiddles down the columns of one chunk,
+    /// in place.
+    ///
+    /// # Panics
+    ///
+    /// If `chunk` is not exactly one transform long.
     fn process_columns(&self, chunk: &mut [Complex<T>]);
     /// The same from `src` into `dst`.
+    ///
+    /// # Panics
+    ///
+    /// If `src` or `dst` is not exactly one transform long.
     fn process_columns_out_of_place(&self, src: &[Complex<T>], dst: &mut [Complex<T>]);
-    fn child(&self) -> &Arc<dyn FftExecutor<T> + Send + Sync>;
 }
 
+pub(crate) type Stage<T> = Arc<dyn ColumnStage<T> + Send + Sync>;
+
+/// A plan as the planner passes it around: the executor, and the column
+/// stages it is made of when it is a chain of them. The executor alone
+/// cannot tell, and the chain is what [`Plan::fuse`] needs.
+pub(crate) struct Plan<T> {
+    pub(crate) executor: Arc<dyn FftExecutor<T> + Send + Sync>,
+    /// Outermost first. Empty unless `executor` is a chain of column stages
+    /// over `leaf`, fused or not.
+    stages: Vec<Stage<T>>,
+    /// What the innermost stage runs on its rows; `executor` itself when
+    /// there are no stages.
+    leaf: Arc<dyn FftExecutor<T> + Send + Sync>,
+}
+
+impl<T> From<Arc<dyn FftExecutor<T> + Send + Sync>> for Plan<T> {
+    fn from(executor: Arc<dyn FftExecutor<T> + Send + Sync>) -> Self {
+        Plan {
+            leaf: executor.clone(),
+            executor,
+            stages: Vec::new(),
+        }
+    }
+}
+
+impl<T> Plan<T> {
+    /// `stage`, which was built over `child.executor`.
+    pub(crate) fn staged(stage: Stage<T>, child: Plan<T>) -> Self {
+        let mut stages = Vec::with_capacity(child.stages.len() + 1);
+        stages.push(stage.clone());
+        stages.extend(child.stages);
+        Plan {
+            executor: stage,
+            stages,
+            leaf: child.leaf,
+        }
+    }
+}
+
+/// A power-of-two transform larger than this many bytes keeps its own
+/// transposition. Its output runs sit a power of two apart, and once the
+/// buffers outgrow the second-level cache the single pass measured slower
+/// than the nested ones.
+#[cfg(target_arch = "x86_64")]
+const ALIASED_LIMIT: Option<usize> = Some(512 << 10);
+#[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
+const ALIASED_LIMIT: Option<usize> = Some(8 << 20);
+#[cfg(not(any(
+    target_arch = "x86_64",
+    all(target_arch = "aarch64", target_vendor = "apple")
+)))]
+const ALIASED_LIMIT: Option<usize> = None;
+
 pub(crate) struct FusedStages<T> {
-    /// Outermost first; each is the child of the one before it.
-    stages: Vec<Arc<dyn FftExecutor<T> + Send + Sync>>,
+    /// Outermost first; each runs on the rows of the one before it.
+    stages: Vec<Stage<T>>,
     leaf: Arc<dyn FftExecutor<T> + Send + Sync>,
     /// Rows of the outermost stage.
     outer_rows: usize,
-    /// Where the block of rows `inner * leaf..` of every outer row lands:
-    /// `inner` with its per-level digits reversed.
-    reversed_inner: Vec<u32>,
+    /// `(inner, reversed)`: the block of rows `inner * leaf..` of every outer
+    /// row lands at `reversed`, which is `inner` with its per-level digits
+    /// reversed. Sorted by `reversed`, so every output run continues where
+    /// the previous one ended.
+    order: Vec<(u32, u32)>,
     transpose_executor: Box<dyn TransposeExecutor<T> + Send + Sync>,
     length: usize,
     direction: FftDirection,
 }
 
-impl<T: Copy + num_traits::Num + TransposeFactory<T> + 'static> FusedStages<T> {
-    /// Fuses `plan` with its nested column stages, or returns it unchanged
-    /// when it has fewer than two of them.
-    pub(crate) fn fuse(
-        plan: Arc<dyn FftExecutor<T> + Send + Sync>,
-    ) -> Result<Arc<dyn FftExecutor<T> + Send + Sync>, ZaftError> {
-        let mut stages = Vec::new();
-        let mut current = plan.clone();
-        while let Some(child) = current.column_stage().map(|stage| stage.child().clone()) {
-            stages.push(current);
-            current = child;
+impl<T: Copy + num_traits::Num + TransposeFactory<T> + 'static> Plan<T> {
+    /// Gives a chain of two or more column stages a single transposition.
+    /// Anything else is returned unchanged.
+    pub(crate) fn fuse(self) -> Result<Plan<T>, ZaftError> {
+        let length = self.executor.length();
+        if self.stages.len() < 2 || u32::try_from(length).is_err() {
+            return Ok(self);
         }
-        if stages.len() < 2 || u32::try_from(plan.length()).is_err() {
-            return Ok(plan);
+        if length.is_power_of_two()
+            && ALIASED_LIMIT.is_some_and(|limit| length * size_of::<Complex<T>>() > limit)
+        {
+            return Ok(self);
         }
-        let leaf = current;
+        let Plan {
+            executor,
+            stages,
+            leaf,
+        } = self;
         let outer_rows = stages[0].length() / stages[1].length();
         // Rows of each inner level, outermost first.
         let inner_rows: Vec<usize> = stages[1..]
             .iter()
-            .map(|stage| stage.length() / stage.column_stage().unwrap().child().length())
+            .enumerate()
+            .map(|(below, stage)| {
+                let child = stages
+                    .get(below + 2)
+                    .map_or(leaf.length(), |next| next.length());
+                stage.length() / child
+            })
             .collect();
         let inner_count: usize = inner_rows.iter().product();
-        let mut reversed_inner = try_vec![0u32; inner_count];
-        for (inner, reversed) in reversed_inner.iter_mut().enumerate() {
+        let mut order = try_vec![(0u32, 0u32); inner_count];
+        for inner in 0..inner_count {
             let (mut rest, mut weight, mut position) = (inner, 1usize, 0usize);
             // The innermost level is the least significant digit of `inner`
             // and becomes the most significant one.
@@ -106,19 +177,26 @@ impl<T: Copy + num_traits::Num + TransposeFactory<T> + 'static> FusedStages<T> {
                 position += digit * weight;
                 weight *= rows;
             }
-            *reversed = position as u32;
+            order[position] = (inner as u32, position as u32);
         }
-        Ok(Arc::new(FusedStages {
+        let fused = Arc::new(FusedStages {
+            order,
             transpose_executor: T::transpose_strategy(leaf.length(), outer_rows),
-            length: plan.length(),
-            direction: plan.direction(),
+            length,
+            direction: executor.direction(),
+            stages: stages.clone(),
+            leaf: leaf.clone(),
+            outer_rows,
+        });
+        Ok(Plan {
+            executor: fused,
             stages,
             leaf,
-            outer_rows,
-            reversed_inner,
-        }))
+        })
     }
+}
 
+impl<T: Copy + num_traits::Num + TransposeFactory<T> + 'static> FusedStages<T> {
     /// Column passes of `level` and below on one chunk of that level, then
     /// the codelet on its rows, into `buffer`. Each level finishes a chunk
     /// before moving to the next one, so the inner levels stay in cache.
@@ -129,10 +207,7 @@ impl<T: Copy + num_traits::Num + TransposeFactory<T> + 'static> FusedStages<T> {
         buffer: &mut [Complex<T>],
         leaf_scratch: &mut [Complex<T>],
     ) -> Result<(), ZaftError> {
-        self.stages[level]
-            .column_stage()
-            .unwrap()
-            .process_columns(chunk);
+        self.stages[level].process_columns(chunk);
         let Some(next) = self.stages.get(level + 1) else {
             return self
                 .leaf
@@ -157,10 +232,7 @@ impl<T: Copy + num_traits::Num + TransposeFactory<T> + 'static> FusedStages<T> {
         leaf_scratch: &mut [Complex<T>],
     ) -> Result<(), ZaftError> {
         if !columns_done {
-            self.stages[level]
-                .column_stage()
-                .unwrap()
-                .process_columns(chunk);
+            self.stages[level].process_columns(chunk);
         }
         let Some(next) = self.stages.get(level + 1) else {
             return self.leaf.execute_with_scratch(chunk, leaf_scratch);
@@ -174,8 +246,9 @@ impl<T: Copy + num_traits::Num + TransposeFactory<T> + 'static> FusedStages<T> {
     /// `output[leaf][inner reversed][outer] = input[outer][inner][leaf]`
     fn transpose(&self, input: &[Complex<T>], output: &mut [Complex<T>]) {
         let leaf = self.leaf.length();
-        let inner_count = self.reversed_inner.len();
-        for (inner, &reversed) in self.reversed_inner.iter().enumerate() {
+        let inner_count = self.order.len();
+        for &(inner, reversed) in self.order.iter() {
+            let inner = inner as usize;
             self.transpose_executor.transpose_strided(
                 &input[inner * leaf..],
                 inner_count * leaf,
@@ -231,20 +304,14 @@ impl<T: Copy + num_traits::Num + TransposeFactory<T> + 'static> FftExecutor<T> f
         dst: &mut [Complex<T>],
         scratch: &mut [Complex<T>],
     ) -> Result<(), ZaftError> {
-        self.check_length(src.len())?;
-        if src.len() != dst.len() {
-            return Err(ZaftError::InvalidSizeMultiplier(dst.len(), src.len()));
-        }
+        validate_oof_sizes!(src, dst, self.length);
         let scratch = validate_scratch!(scratch, self.out_of_place_scratch_length());
         let (buffer, leaf_scratch) = scratch.split_at_mut(self.length);
         for (src, dst) in src
             .chunks_exact(self.length)
             .zip(dst.chunks_exact_mut(self.length))
         {
-            self.stages[0]
-                .column_stage()
-                .unwrap()
-                .process_columns_out_of_place(src, buffer);
+            self.stages[0].process_columns_out_of_place(src, buffer);
             self.descend_in_place(0, true, buffer, leaf_scratch)?;
             self.transpose(buffer, dst);
         }
@@ -257,10 +324,7 @@ impl<T: Copy + num_traits::Num + TransposeFactory<T> + 'static> FftExecutor<T> f
         dst: &mut [Complex<T>],
         scratch: &mut [Complex<T>],
     ) -> Result<(), ZaftError> {
-        self.check_length(src.len())?;
-        if src.len() != dst.len() {
-            return Err(ZaftError::InvalidSizeMultiplier(dst.len(), src.len()));
-        }
+        validate_oof_sizes!(src, dst, self.length);
         let scratch = validate_scratch!(scratch, self.destructive_scratch_length());
         for (src, dst) in src
             .chunks_exact_mut(self.length)
@@ -299,23 +363,18 @@ mod tests {
     use crate::{FftSample, Zaft};
     use num_traits::AsPrimitive;
 
-    fn stage<T: FftSample>(
-        radix: usize,
-        child: Arc<dyn FftExecutor<T> + Send + Sync>,
-    ) -> Option<Arc<dyn FftExecutor<T> + Send + Sync>>
+    fn stage<T: FftSample>(radix: usize, child: Plan<T>) -> Option<Plan<T>>
     where
         f64: AsPrimitive<T>,
     {
-        match radix {
-            2 => T::mixed_radix_butterfly2(child),
-            3 => T::mixed_radix_butterfly3(child),
-            4 => T::mixed_radix_butterfly4(child),
-            5 => T::mixed_radix_butterfly5(child),
-            7 => T::mixed_radix_butterfly7(child),
-            8 => T::mixed_radix_butterfly8(child),
-            _ => T::mixed_radix_butterfly16(child),
-        }
-        .unwrap()
+        Zaft::stage(radix, child).unwrap()
+    }
+
+    fn leaf_plan<T: FftSample>(n: usize, direction: FftDirection) -> Plan<T>
+    where
+        f64: AsPrimitive<T>,
+    {
+        Plan::from(Zaft::strategy::<T>(n, direction).unwrap())
     }
 
     /// The fused plan must reproduce the nested one exactly: it moves the
@@ -327,15 +386,17 @@ mod tests {
         f64: AsPrimitive<T>,
     {
         for direction in [FftDirection::Forward, FftDirection::Inverse] {
-            let mut nested = Zaft::strategy::<T>(leaf, direction).unwrap();
+            let mut plan = leaf_plan::<T>(leaf, direction);
             for &radix in radices.iter().rev() {
-                match stage(radix, nested) {
-                    Some(staged) => nested = staged,
+                match stage(radix, plan) {
+                    Some(staged) => plan = staged,
                     // No vector stage for this radix on this target.
                     None => return,
                 }
             }
-            let fused = FusedStages::fuse(nested.clone()).unwrap();
+            let nested = plan.executor.clone();
+            let fused = plan.fuse().unwrap().executor;
+            assert!(!Arc::ptr_eq(&nested, &fused), "{radices:?} was not fused");
             let n = nested.length();
             let src: Vec<Complex<T>> = (0..2 * n)
                 .map(|i| {
@@ -389,11 +450,86 @@ mod tests {
         }
     }
 
+    fn two_stages() -> Option<Plan<f32>> {
+        stage(8, stage(4, leaf_plan(16, FftDirection::Forward))?)
+    }
+
+    #[test]
+    fn test_unequal_batches_keep_their_error() {
+        let Some(nested) = two_stages() else { return };
+        let fused = nested.fuse().unwrap().executor;
+        let n = fused.length();
+        let mut src = vec![Complex::<f32>::zero(); 2 * n];
+        let mut dst = vec![Complex::<f32>::zero(); n];
+        assert!(matches!(
+            fused.execute_out_of_place(&src, &mut dst),
+            Err(ZaftError::OutOfPlaceSizeDoesntMatch(_, _))
+        ));
+        let mut scratch = vec![Complex::zero(); fused.destructive_scratch_length()];
+        assert!(matches!(
+            fused.execute_destructive_with_scratch(&mut src, &mut dst, &mut scratch),
+            Err(ZaftError::OutOfPlaceSizeDoesntMatch(_, _))
+        ));
+    }
+
+    #[test]
+    #[should_panic]
+    fn test_column_stage_rejects_short_chunk() {
+        let Some(nested) = two_stages() else {
+            panic!("no vector stages on this target")
+        };
+        let outer = &nested.stages[0];
+        let mut short = vec![Complex::<f32>::zero(); outer.length() - 1];
+        outer.process_columns(&mut short);
+    }
+
+    #[test]
+    #[should_panic]
+    fn test_column_stage_rejects_short_destination() {
+        let Some(nested) = two_stages() else {
+            panic!("no vector stages on this target")
+        };
+        let outer = &nested.stages[0];
+        let src = vec![Complex::<f32>::zero(); outer.length()];
+        let mut short = vec![Complex::<f32>::zero(); outer.length() - 1];
+        outer.process_columns_out_of_place(&src, &mut short);
+    }
+
+    /// The planner hands its chains over fused, whichever rule built them.
+    #[test]
+    fn test_planner_chains_are_fused() {
+        let mut chains = 0;
+        for n in [32768usize, 59049, 46080, 3 * 65536] {
+            for direction in [FftDirection::Forward, FftDirection::Inverse] {
+                let plan = Zaft::plan::<f32>(n, direction).unwrap();
+                assert_eq!(plan.executor.length(), n);
+                if plan.stages.len() < 2 {
+                    continue;
+                }
+                chains += 1;
+                let outer: Arc<dyn FftExecutor<f32> + Send + Sync> = plan.stages[0].clone();
+                assert!(!Arc::ptr_eq(&outer, &plan.executor), "{n} is not fused");
+                let rows: usize = plan
+                    .stages
+                    .windows(2)
+                    .map(|pair| pair[0].length() / pair[1].length())
+                    .product();
+                let last = plan.stages.last().unwrap().length();
+                assert_eq!(rows * last, n);
+                assert_eq!(last % plan.leaf.length(), 0);
+            }
+        }
+        if cfg!(all(target_arch = "aarch64", feature = "neon")) {
+            assert_eq!(chains, 8);
+        }
+    }
+
     #[test]
     fn test_single_stage_is_left_alone() {
-        let leaf = Zaft::strategy::<f32>(16, FftDirection::Forward).unwrap();
-        let Some(single) = stage(4, leaf) else { return };
-        let fused = FusedStages::fuse(single.clone()).unwrap();
-        assert!(Arc::ptr_eq(&single, &fused));
+        let Some(single) = stage(4, leaf_plan::<f32>(16, FftDirection::Forward)) else {
+            return;
+        };
+        let nested = single.executor.clone();
+        assert!(Arc::ptr_eq(&nested, &single.fuse().unwrap().executor));
     }
 }

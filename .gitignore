@@ -7,3 +7,4 @@ docs
 *.so
 zaft-py/.venv
 zaft-js/dist
+.DS_Store

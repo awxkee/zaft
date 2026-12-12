@@ -131,6 +131,7 @@ use crate::util::{
     ALWAYS_BLUESTEIN_5000, ALWAYS_BLUESTEIN_6000,
 };
 pub use err::ZaftError;
+use fused_stages::Plan;
 use num_complex::Complex;
 use num_traits::{AsPrimitive, Float, MulAdd};
 pub use r2c::{C2RFftExecutor, R2CFftExecutor};
@@ -309,12 +310,6 @@ pub trait FftExecutor<T> {
     /// between crate versions or algorithm implementations.
     /// Always query this value dynamically.
     fn destructive_scratch_length(&self) -> usize;
-    /// The column pass of this transform when it is a mixed-radix stage;
-    /// internal to the planner.
-    #[doc(hidden)]
-    fn column_stage(&self) -> Option<&dyn fused_stages::ColumnStage<T>> {
-        None
-    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -444,7 +439,7 @@ impl Zaft {
         _n_length: u64,
         _q_length: u64,
         _direction: FftDirection,
-    ) -> Result<Option<Arc<dyn FftExecutor<T> + Send + Sync>>, ZaftError>
+    ) -> Result<Option<Plan<T>>, ZaftError>
     where
         f64: AsPrimitive<T>,
     {
@@ -476,39 +471,17 @@ impl Zaft {
                 return Ok(None);
             }
 
-            // 1. Get the initial FFT strategy regardless of the butterfly size.
-            let q_fft = Zaft::strategy(max_length as usize, _direction)?;
-
-            let q_fft_opt = match min_length {
-                2 => T::mixed_radix_butterfly2(q_fft),
-                3 => T::mixed_radix_butterfly3(q_fft),
-                4 => T::mixed_radix_butterfly4(q_fft),
-                5 => T::mixed_radix_butterfly5(q_fft),
-                6 => T::mixed_radix_butterfly6(q_fft),
-                7 => T::mixed_radix_butterfly7(q_fft),
-                8 => T::mixed_radix_butterfly8(q_fft),
-                9 => T::mixed_radix_butterfly9(q_fft),
-                10 => T::mixed_radix_butterfly10(q_fft),
-                11 => T::mixed_radix_butterfly11(q_fft),
-                12 => T::mixed_radix_butterfly12(q_fft),
-                13 => T::mixed_radix_butterfly13(q_fft),
-                // This arm is covered by the early exit, but is required if the early exit is removed.
-                _ => unreachable!("min_length is outside the supported range [2, 13]."),
-            };
-
-            // 3. Handle the result once.
-            if let Some(q_fft_opt) = q_fft_opt? {
-                Ok(Some(q_fft_opt))
-            } else {
-                Ok(None)
-            }
+            Zaft::stage(
+                min_length as usize,
+                Zaft::plan(max_length as usize, _direction)?,
+            )
         }
     }
 
     fn make_mixed_radix<T: FftSample>(
         direction: FftDirection,
         prime_factors: PrimeFactors,
-    ) -> Result<Arc<dyn FftExecutor<T> + Send + Sync>, ZaftError>
+    ) -> Result<Plan<T>, ZaftError>
     where
         f64: AsPrimitive<T>,
     {
@@ -545,9 +518,9 @@ impl Zaft {
                     let p_fft = Zaft::strategy($q as usize, direction)?;
                     let q_fft = Zaft::strategy($p as usize, direction)?;
                     if $q < $p {
-                        T::mixed_radix(p_fft, q_fft)
+                        T::mixed_radix(p_fft, q_fft).map(Plan::from)
                     } else {
-                        T::mixed_radix(q_fft, p_fft)
+                        T::mixed_radix(q_fft, p_fft).map(Plan::from)
                     }
                 };
             }};
@@ -616,7 +589,7 @@ impl Zaft {
             } else {
                 let p_fft = Zaft::strategy(product2 as usize, direction)?;
                 let q_fft = Zaft::strategy(product3 as usize, direction)?;
-                T::mixed_radix(p_fft, q_fft)
+                T::mixed_radix(p_fft, q_fft).map(Plan::from)
             };
         } else if prime_factors.is_power_of_two_and_five() {
             let factor_of_5 = prime_factors.factor_of_5();
@@ -707,9 +680,9 @@ impl Zaft {
                 let p_fft = Zaft::strategy(product5 as usize, direction)?;
                 let q_fft = Zaft::strategy(product7 as usize, direction)?;
                 return if product5 < product7 {
-                    T::mixed_radix(p_fft, q_fft)
+                    T::mixed_radix(p_fft, q_fft).map(Plan::from)
                 } else {
-                    T::mixed_radix(q_fft, p_fft)
+                    T::mixed_radix(q_fft, p_fft).map(Plan::from)
                 };
             }
         } else if prime_factors.has_power_of_two_and_three() {
@@ -832,9 +805,9 @@ impl Zaft {
         let p_fft = Zaft::strategy(n_length as usize, direction)?;
         let q_fft = Zaft::strategy(q_length as usize, direction)?;
         if num_integer::gcd(q_length, n_length) == 1 {
-            T::good_thomas(p_fft, q_fft)
+            T::good_thomas(p_fft, q_fft).map(Plan::from)
         } else {
-            T::mixed_radix(p_fft, q_fft)
+            T::mixed_radix(p_fft, q_fft).map(Plan::from)
         }
     }
 
@@ -1059,108 +1032,215 @@ impl Zaft {
     where
         f64: AsPrimitive<T>,
     {
+        Ok(Zaft::plan(n, fft_direction)?.executor)
+    }
+
+    /// [`Zaft::strategy`] with the column stages the plan is made of, for
+    /// building further stages on top of it.
+    pub(crate) fn plan<T: FftSample>(
+        n: usize,
+        fft_direction: FftDirection,
+    ) -> Result<Plan<T>, ZaftError>
+    where
+        f64: AsPrimitive<T>,
+    {
+        // Whatever rule or estimate chose the stages, a chain of them
+        // transposes once.
+        Zaft::strategy_nested(n, fft_direction)?.fuse()
+    }
+
+    /// A radix 2..=13 or 16 column stage over `child`, where the target has
+    /// one.
+    pub(crate) fn stage<T: FftSample>(
+        radix: usize,
+        child: Plan<T>,
+    ) -> Result<Option<Plan<T>>, ZaftError>
+    where
+        f64: AsPrimitive<T>,
+    {
+        let width = child.executor.clone();
+        let stage = match radix {
+            2 => T::mixed_radix_butterfly2(width),
+            3 => T::mixed_radix_butterfly3(width),
+            4 => T::mixed_radix_butterfly4(width),
+            5 => T::mixed_radix_butterfly5(width),
+            6 => T::mixed_radix_butterfly6(width),
+            7 => T::mixed_radix_butterfly7(width),
+            8 => T::mixed_radix_butterfly8(width),
+            9 => T::mixed_radix_butterfly9(width),
+            10 => T::mixed_radix_butterfly10(width),
+            11 => T::mixed_radix_butterfly11(width),
+            12 => T::mixed_radix_butterfly12(width),
+            13 => T::mixed_radix_butterfly13(width),
+            16 => T::mixed_radix_butterfly16(width),
+            _ => return Ok(None),
+        }?;
+        Ok(stage.map(|stage| Plan::staged(stage, child)))
+    }
+
+    /// The outer radix and its child for the powers of two that leave the
+    /// general radix-8 rule. The fused real transforms build the outer stage
+    /// themselves and must match.
+    pub(crate) fn power_of_two_split<T: FftSample>(
+        n: usize,
+        fft_direction: FftDirection,
+    ) -> Result<Option<(usize, Plan<T>)>, ZaftError>
+    where
+        f64: AsPrimitive<T>,
+    {
+        // Apple cores have 16 KiB pages and a first-level cache of 16 KiB
+        // ways. Once the rows of a stage are that far apart, the eight
+        // streams of a radix-8 pass share one cache set; radix-4 chains
+        // measured 10-25% faster at 2^15 and 2^16, and 30-45% from there to
+        // 2^19 (M3).
+        #[cfg(all(target_arch = "aarch64", target_vendor = "apple", feature = "neon"))]
+        {
+            let exponent = n.trailing_zeros();
+            if (15..=19).contains(&exponent) {
+                // Innermost first.
+                let (leaf, radices): (usize, &[usize]) = match exponent {
+                    15 => (512, &[4, 4]),
+                    16 => (1024, &[4, 4]),
+                    17 => (512, &[4, 4, 4]),
+                    18 => (1024, &[4, 4, 4]),
+                    _ if T::butterfly2048(fft_direction).is_some() => (2048, &[4, 4, 4]),
+                    _ => (1024, &[2, 4, 4, 4]),
+                };
+                let mut child = Some(Zaft::plan(leaf, fft_direction)?);
+                for &radix in radices {
+                    let Some(plan) = child else { break };
+                    child = Zaft::stage(radix, plan)?;
+                }
+                if let Some(child) = child {
+                    return Ok(Some((4, child)));
+                }
+            }
+        }
+        // A stage over the 2048 codelet measured 13-30% slower than one
+        // over `4 > [512]` on every core tried: its rows are a whole
+        // first-level cache apart. Only where the 2048 codelet is missing
+        // does `8 > 8 > [256]` stay ahead (NEON f64).
+        if n == 16384
+            && (cfg!(target_arch = "x86_64") || T::butterfly2048(fft_direction).is_some())
+            && let Some(inner) = Zaft::stage(4, Zaft::plan(512, fft_direction)?)?
+        {
+            return Ok(Some((8, inner)));
+        }
+        Ok(None)
+    }
+
+    fn strategy_nested<T: FftSample>(
+        n: usize,
+        fft_direction: FftDirection,
+    ) -> Result<Plan<T>, ZaftError>
+    where
+        f64: AsPrimitive<T>,
+    {
         if n == 0 {
             return Err(ZaftError::ZeroSizedFft);
         }
         if let Some(bf) = Zaft::preferred_butterfly(n, fft_direction) {
-            return bf;
+            return bf.map(Plan::from);
         }
         let prime_factors = PrimeFactors::from_number(n as u64);
         if prime_factors.is_power_of_three {
             // Use Radix-3 if divisible by 3
             if Zaft::could_do_split_mixed_radix()
-                && let Some(bf) = T::mixed_radix_butterfly9(Zaft::strategy(n / 9, fft_direction)?)?
+                && let Some(bf) = Zaft::stage(9, Zaft::plan(n / 9, fft_direction)?)?
             {
                 return Ok(bf);
             }
-            T::radix3(n, fft_direction)
+            T::radix3(n, fft_direction).map(Plan::from)
         } else if prime_factors.is_power_of_five {
             // Use Radix-5 if power of 5
-            T::radix5(n, fft_direction)
+            T::radix5(n, fft_direction).map(Plan::from)
         } else if prime_factors.is_power_of_two {
             // Use Radix-4 if a power of 2
             if Zaft::could_do_split_mixed_radix() {
                 if n == 2048
-                    && let Some(bf) =
-                        T::mixed_radix_butterfly8(Zaft::strategy(n / 8, fft_direction)?)?
+                    && let Some(bf) = Zaft::stage(8, Zaft::plan(n / 8, fft_direction)?)?
                 {
                     return Ok(bf);
                 }
                 let has1024 = T::butterfly1024(fft_direction).is_some();
                 if n == 4096 {
-                    if has1024
-                        && let Some(bf) =
-                            T::mixed_radix_butterfly4(Zaft::strategy(n / 4, fft_direction)?)?
+                    if has1024 && let Some(bf) = Zaft::stage(4, Zaft::plan(n / 4, fft_direction)?)?
                     {
                         return Ok(bf);
-                    } else if let Some(bf) =
-                        T::mixed_radix_butterfly8(Zaft::strategy(n / 8, fft_direction)?)?
-                    {
+                    } else if let Some(bf) = Zaft::stage(8, Zaft::plan(n / 8, fft_direction)?)? {
                         return Ok(bf);
                     }
                 }
+                if let Some((radix, child)) = Zaft::power_of_two_split(n, fft_direction)?
+                    && let Some(bf) = Zaft::stage(radix, child)?
+                {
+                    return Ok(bf);
+                }
+                // With 32 registers a radix-16 outer stage saves a pass
+                // over buffers that no longer fit any cache: 3-9% for f64
+                // from 2^20 up, level to 5% for f32. The NEON one loses on
+                // large powers of two. Only AVX-512VL has the stage, so ask
+                // before building its child.
+                #[cfg(all(target_arch = "x86_64", feature = "avx"))]
+                if n >= 1 << 20
+                    && crate::util::has_valid_avx512vl()
+                    && let Some(bf) = Zaft::stage(16, Zaft::plan(n / 16, fft_direction)?)?
+                {
+                    return Ok(bf);
+                }
                 let rem3 = prime_factors.factor_of_2() % 3;
                 if rem3 == 2 {
-                    if let Some(bf) =
-                        T::mixed_radix_butterfly8(Zaft::strategy(n / 8, fft_direction)?)?
-                    {
+                    if let Some(bf) = Zaft::stage(8, Zaft::plan(n / 8, fft_direction)?)? {
                         return Ok(bf);
                     }
                 } else if rem3 == 1 {
                     let has1024 = T::butterfly1024(fft_direction).is_some();
-                    if has1024
-                        && let Some(bf) =
-                            T::mixed_radix_butterfly8(Zaft::strategy(n / 8, fft_direction)?)?
+                    if has1024 && let Some(bf) = Zaft::stage(8, Zaft::plan(n / 8, fft_direction)?)?
                     {
                         return Ok(bf);
                     }
-                    if let Some(bf) =
-                        T::mixed_radix_butterfly2(Zaft::strategy(n / 2, fft_direction)?)?
-                    {
+                    if let Some(bf) = Zaft::stage(2, Zaft::plan(n / 2, fft_direction)?)? {
                         return Ok(bf);
                     }
                 }
-                if let Some(bf) = T::mixed_radix_butterfly8(Zaft::strategy(n / 8, fft_direction)?)?
-                {
+                if let Some(bf) = Zaft::stage(8, Zaft::plan(n / 8, fft_direction)?)? {
                     return Ok(bf);
                 }
             }
-            T::radix4(n, fft_direction)
+            T::radix4(n, fft_direction).map(Plan::from)
         } else if prime_factors.is_power_of_six {
-            T::radix6(n, fft_direction)
+            T::radix6(n, fft_direction).map(Plan::from)
         } else if prime_factors.is_power_of_seven {
-            T::radix7(n, fft_direction)
+            T::radix7(n, fft_direction).map(Plan::from)
         } else if prime_factors.is_power_of_ten {
-            T::radix10(n, fft_direction)
+            T::radix10(n, fft_direction).map(Plan::from)
         } else if prime_factors.is_power_of_eleven {
             #[cfg(not(target_arch = "wasm32"))]
             {
                 if Zaft::could_do_split_mixed_radix()
-                    && let Some(bf) =
-                        T::mixed_radix_butterfly11(Zaft::strategy(n / 11, fft_direction)?)?
+                    && let Some(bf) = Zaft::stage(11, Zaft::plan(n / 11, fft_direction)?)?
                 {
                     return Ok(bf);
                 }
-                T::radix11(n, fft_direction)
+                T::radix11(n, fft_direction).map(Plan::from)
             }
             #[cfg(target_arch = "wasm32")]
             {
                 Zaft::make_mixed_radix(fft_direction, prime_factors)
             }
         } else if prime_factors.is_power_of_twelve
-            && let Some(bf) = T::mixed_radix_butterfly12(Zaft::strategy(n / 12, fft_direction)?)?
+            && let Some(bf) = Zaft::stage(12, Zaft::plan(n / 12, fft_direction)?)?
         {
             Ok(bf)
         } else if prime_factors.is_power_of_thirteen {
             #[cfg(not(target_arch = "wasm32"))]
             {
                 if Zaft::could_do_split_mixed_radix()
-                    && let Some(bf) =
-                        T::mixed_radix_butterfly13(Zaft::strategy(n / 13, fft_direction)?)?
+                    && let Some(bf) = Zaft::stage(13, Zaft::plan(n / 13, fft_direction)?)?
                 {
                     return Ok(bf);
                 }
-                T::radix13(n, fft_direction)
+                T::radix13(n, fft_direction).map(Plan::from)
             }
             #[cfg(target_arch = "wasm32")]
             {
@@ -1171,14 +1251,14 @@ impl Zaft {
         } else if prime_factors.is_prime() {
             #[cfg(not(target_arch = "wasm32"))]
             {
-                Zaft::make_prime(n, fft_direction)
+                Zaft::make_prime(n, fft_direction).map(Plan::from)
             }
             #[cfg(target_arch = "wasm32")]
             {
-                Zaft::make_bluestein(n, fft_direction)
+                Zaft::make_bluestein(n, fft_direction).map(Plan::from)
             }
         } else {
-            T::dft(n, fft_direction)
+            T::dft(n, fft_direction).map(Plan::from)
         }
     }
 
@@ -1707,12 +1787,14 @@ mod tests {
                     FftDirection::Forward,
                     PrimeFactors::from_number(length as u64),
                 )
-                .unwrap();
+                .unwrap()
+                .executor;
                 let inverse = Zaft::make_mixed_radix::<f64>(
                     FftDirection::Inverse,
                     PrimeFactors::from_number(length as u64),
                 )
-                .unwrap();
+                .unwrap()
+                .executor;
                 let mut data = (0..length)
                     .map(|x| Complex::new((x * 17 % 31) as f64, (x * 7 % 23) as f64))
                     .collect::<Vec<_>>();
