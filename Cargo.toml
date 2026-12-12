@@ -12,7 +12,18 @@ authors = ["Radzivon Bartoshyk"]
 documentation = "https://github.com/awxkee/zaft"
 categories = ["algorithms", "science"]
 repository = "https://github.com/awxkee/zaft"
-exclude = ["*.jpg", "/assets", "*.png", "*.sh", "/assets/*", ".github"]
+exclude = [
+    "*.jpg",
+    "/assets",
+    "*.png",
+    "*.sh",
+    "/assets/*",
+    ".github",
+    ".DS_Store",
+    "*.zip",
+    "/a",
+    "/b",
+]
 rust-version = "1.89.0"
 
 [dependencies]

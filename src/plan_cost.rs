@@ -40,12 +40,11 @@
 //! AVX2+FMA, Intel Xeon Platinum 8168 for AVX-512VL. Only their ratios matter.
 //! Backends without a table keep the rule-based planner.
 use crate::err::ZaftError;
-use crate::{FftDirection, FftExecutor, FftSample, Zaft};
+use crate::{FftDirection, FftSample, Zaft};
 use num_traits::AsPrimitive;
 use std::any::TypeId;
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::sync::Arc;
 
 /// Longest length planned from the estimates. The stage costs were measured on
 /// data that fits the cache and were checked against the rule-based planner up
@@ -1156,7 +1155,7 @@ pub(crate) fn rule_scope<T: 'static>(n: usize) -> Option<RuleScope> {
 pub(crate) fn plan_by_cost<T: FftSample>(
     n: usize,
     direction: FftDirection,
-) -> Result<Option<Arc<dyn FftExecutor<T> + Send + Sync>>, ZaftError>
+) -> Result<Option<crate::fused_stages::Plan<T>>, ZaftError>
 where
     f64: AsPrimitive<T>,
 {
@@ -1181,28 +1180,12 @@ where
     let Some(codelet) = Zaft::plan_butterfly::<T>(remainder, direction) else {
         return Ok(None);
     };
-    let mut plan = codelet?;
+    let mut plan = crate::fused_stages::Plan::from(codelet?);
     for &radix in chain.iter().rev() {
-        let staged = match radix {
-            2 => T::mixed_radix_butterfly2(plan),
-            3 => T::mixed_radix_butterfly3(plan),
-            4 => T::mixed_radix_butterfly4(plan),
-            5 => T::mixed_radix_butterfly5(plan),
-            6 => T::mixed_radix_butterfly6(plan),
-            7 => T::mixed_radix_butterfly7(plan),
-            8 => T::mixed_radix_butterfly8(plan),
-            9 => T::mixed_radix_butterfly9(plan),
-            10 => T::mixed_radix_butterfly10(plan),
-            11 => T::mixed_radix_butterfly11(plan),
-            12 => T::mixed_radix_butterfly12(plan),
-            13 => T::mixed_radix_butterfly13(plan),
-            _ => T::mixed_radix_butterfly16(plan),
-        }?;
-        match staged {
+        match Zaft::stage(radix, plan)? {
             Some(next) => plan = next,
             None => return Ok(None),
         }
     }
-    plan = crate::fused_stages::FusedStages::fuse(plan)?;
     Ok(Some(plan))
 }

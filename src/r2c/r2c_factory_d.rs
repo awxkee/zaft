@@ -179,7 +179,12 @@ impl R2CAlgorithmFactory<f64> for f64 {
             return Ok(None);
         }
 
-        let width = Zaft::strategy(length / 16, FftDirection::Forward)?;
+        let width = match Zaft::power_of_two_split(length / 2, FftDirection::Forward)? {
+            Some((8, child)) => child.executor,
+            // Only the radix-8 stage is fused with the real pre-pass.
+            Some(_) => return Ok(None),
+            None => Zaft::strategy(length / 16, FftDirection::Forward)?,
+        };
         #[cfg(all(target_arch = "aarch64", feature = "neon"))]
         let child = crate::neon::NeonMixedRadix8::new(width)?;
         #[cfg(all(target_arch = "x86_64", feature = "avx"))]

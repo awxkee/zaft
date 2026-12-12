@@ -333,19 +333,19 @@ macro_rules! make_mixed_radix {
                 if std::arch::is_aarch64_feature_detected!("fcma") {
                     use crate::neon::$fcma_name;
                     return $fcma_name::new($right_fft)
-                        .map(|x| Some(Arc::new(x) as Arc<dyn FftExecutor<f64> + Send + Sync>));
+                        .map(|x| Some(Arc::new(x) as crate::fused_stages::Stage<f64>));
                 }
             }
             use crate::neon::$neon_name;
             $neon_name::new($right_fft)
-                .map(|x| Some(Arc::new(x) as Arc<dyn FftExecutor<f64> + Send + Sync>))
+                .map(|x| Some(Arc::new(x) as crate::fused_stages::Stage<f64>))
         }
         #[cfg(all(target_arch = "x86_64", feature = "avx"))]
         {
             if has_valid_avx() {
                 use crate::avx::$avx_name;
                 return $avx_name::new($right_fft)
-                    .map(|x| Some(Arc::new(x) as Arc<dyn FftExecutor<f64> + Send + Sync>));
+                    .map(|x| Some(Arc::new(x) as crate::fused_stages::Stage<f64>));
             }
         }
         #[cfg(not(all(target_arch = "aarch64", feature = "neon")))]
@@ -364,26 +364,26 @@ macro_rules! make_mixed_radix_with_wasm {
                 if std::arch::is_aarch64_feature_detected!("fcma") {
                     use crate::neon::$fcma_name;
                     return $fcma_name::new($right_fft)
-                        .map(|x| Some(Arc::new(x) as Arc<dyn FftExecutor<f64> + Send + Sync>));
+                        .map(|x| Some(Arc::new(x) as crate::fused_stages::Stage<f64>));
                 }
             }
             use crate::neon::$neon_name;
             $neon_name::new($right_fft)
-                .map(|x| Some(Arc::new(x) as Arc<dyn FftExecutor<f64> + Send + Sync>))
+                .map(|x| Some(Arc::new(x) as crate::fused_stages::Stage<f64>))
         }
         #[cfg(all(target_arch = "x86_64", feature = "avx"))]
         {
             if has_valid_avx() {
                 use crate::avx::$avx_name;
                 return $avx_name::new($right_fft)
-                    .map(|x| Some(Arc::new(x) as Arc<dyn FftExecutor<f64> + Send + Sync>));
+                    .map(|x| Some(Arc::new(x) as crate::fused_stages::Stage<f64>));
             }
         }
         #[cfg(all(target_arch = "wasm32", feature = "wasm"))]
         {
             use crate::wasm::$wasm_name;
             $wasm_name::new($right_fft)
-                .map(|x| Some(Arc::new(x) as Arc<dyn FftExecutor<f64> + Send + Sync>))
+                .map(|x| Some(Arc::new(x) as crate::fused_stages::Stage<f64>))
         }
         #[cfg(not(any(
             all(target_arch = "aarch64", feature = "neon"),
@@ -404,31 +404,31 @@ macro_rules! make_mixed_radix512_with_wasm {
                 if std::arch::is_aarch64_feature_detected!("fcma") {
                     use crate::neon::$fcma_name;
                     return $fcma_name::new($right_fft)
-                        .map(|x| Some(Arc::new(x) as Arc<dyn FftExecutor<f64> + Send + Sync>));
+                        .map(|x| Some(Arc::new(x) as crate::fused_stages::Stage<f64>));
                 }
             }
             use crate::neon::$neon_name;
             $neon_name::new($right_fft)
-                .map(|x| Some(Arc::new(x) as Arc<dyn FftExecutor<f64> + Send + Sync>))
+                .map(|x| Some(Arc::new(x) as crate::fused_stages::Stage<f64>))
         }
         #[cfg(all(target_arch = "x86_64", feature = "avx"))]
         {
             if has_valid_avx512vl() {
                 use crate::avx::$avx512_name;
                 return $avx512_name::new($right_fft)
-                    .map(|x| Some(Arc::new(x) as Arc<dyn FftExecutor<f64> + Send + Sync>));
+                    .map(|x| Some(Arc::new(x) as crate::fused_stages::Stage<f64>));
             }
             if has_valid_avx() {
                 use crate::avx::$avx_name;
                 return $avx_name::new($right_fft)
-                    .map(|x| Some(Arc::new(x) as Arc<dyn FftExecutor<f64> + Send + Sync>));
+                    .map(|x| Some(Arc::new(x) as crate::fused_stages::Stage<f64>));
             }
         }
         #[cfg(all(target_arch = "wasm32", feature = "wasm"))]
         {
             use crate::wasm::$wasm_name;
             $wasm_name::new($right_fft)
-                .map(|x| Some(Arc::new(x) as Arc<dyn FftExecutor<f64> + Send + Sync>))
+                .map(|x| Some(Arc::new(x) as crate::fused_stages::Stage<f64>))
         }
         #[cfg(not(any(
             all(target_arch = "aarch64", feature = "neon"),
@@ -1343,7 +1343,7 @@ impl AlgorithmFactory<f64> for f64 {
     #[allow(unused)]
     fn mixed_radix_butterfly2(
         right_fft: Arc<dyn FftExecutor<f64> + Send + Sync>,
-    ) -> Result<Option<Arc<dyn FftExecutor<f64> + Send + Sync>>, ZaftError> {
+    ) -> Result<Option<crate::fused_stages::Stage<f64>>, ZaftError> {
         make_mixed_radix_with_wasm!(
             right_fft,
             AvxMixedRadix2d,
@@ -1356,7 +1356,7 @@ impl AlgorithmFactory<f64> for f64 {
     #[allow(unused)]
     fn mixed_radix_butterfly3(
         right_fft: Arc<dyn FftExecutor<f64> + Send + Sync>,
-    ) -> Result<Option<Arc<dyn FftExecutor<f64> + Send + Sync>>, ZaftError> {
+    ) -> Result<Option<crate::fused_stages::Stage<f64>>, ZaftError> {
         make_mixed_radix_with_wasm!(
             right_fft,
             AvxMixedRadix3d,
@@ -1369,7 +1369,7 @@ impl AlgorithmFactory<f64> for f64 {
     #[allow(unused)]
     fn mixed_radix_butterfly4(
         right_fft: Arc<dyn FftExecutor<f64> + Send + Sync>,
-    ) -> Result<Option<Arc<dyn FftExecutor<f64> + Send + Sync>>, ZaftError> {
+    ) -> Result<Option<crate::fused_stages::Stage<f64>>, ZaftError> {
         make_mixed_radix_with_wasm!(
             right_fft,
             AvxMixedRadix4d,
@@ -1382,7 +1382,7 @@ impl AlgorithmFactory<f64> for f64 {
     #[allow(unused)]
     fn mixed_radix_butterfly5(
         right_fft: Arc<dyn FftExecutor<f64> + Send + Sync>,
-    ) -> Result<Option<Arc<dyn FftExecutor<f64> + Send + Sync>>, ZaftError> {
+    ) -> Result<Option<crate::fused_stages::Stage<f64>>, ZaftError> {
         make_mixed_radix_with_wasm!(
             right_fft,
             AvxMixedRadix5d,
@@ -1395,7 +1395,7 @@ impl AlgorithmFactory<f64> for f64 {
     #[allow(unused)]
     fn mixed_radix_butterfly6(
         right_fft: Arc<dyn FftExecutor<f64> + Send + Sync>,
-    ) -> Result<Option<Arc<dyn FftExecutor<f64> + Send + Sync>>, ZaftError> {
+    ) -> Result<Option<crate::fused_stages::Stage<f64>>, ZaftError> {
         make_mixed_radix!(
             right_fft,
             AvxMixedRadix6d,
@@ -1407,7 +1407,7 @@ impl AlgorithmFactory<f64> for f64 {
     #[allow(unused)]
     fn mixed_radix_butterfly7(
         right_fft: Arc<dyn FftExecutor<f64> + Send + Sync>,
-    ) -> Result<Option<Arc<dyn FftExecutor<f64> + Send + Sync>>, ZaftError> {
+    ) -> Result<Option<crate::fused_stages::Stage<f64>>, ZaftError> {
         make_mixed_radix_with_wasm!(
             right_fft,
             AvxMixedRadix7d,
@@ -1420,7 +1420,7 @@ impl AlgorithmFactory<f64> for f64 {
     #[allow(unused)]
     fn mixed_radix_butterfly8(
         right_fft: Arc<dyn FftExecutor<f64> + Send + Sync>,
-    ) -> Result<Option<Arc<dyn FftExecutor<f64> + Send + Sync>>, ZaftError> {
+    ) -> Result<Option<crate::fused_stages::Stage<f64>>, ZaftError> {
         make_mixed_radix512_with_wasm!(
             right_fft,
             AvxMixedRadix8d,
@@ -1434,7 +1434,7 @@ impl AlgorithmFactory<f64> for f64 {
     #[allow(unused)]
     fn mixed_radix_butterfly16(
         right_fft: Arc<dyn FftExecutor<f64> + Send + Sync>,
-    ) -> Result<Option<Arc<dyn FftExecutor<f64> + Send + Sync>>, ZaftError> {
+    ) -> Result<Option<crate::fused_stages::Stage<f64>>, ZaftError> {
         #[cfg(all(target_arch = "aarch64", feature = "neon"))]
         {
             #[cfg(feature = "fcma")]
@@ -1442,19 +1442,19 @@ impl AlgorithmFactory<f64> for f64 {
                 if std::arch::is_aarch64_feature_detected!("fcma") {
                     use crate::neon::NeonFcmaMixedRadix16;
                     return NeonFcmaMixedRadix16::new(right_fft)
-                        .map(|x| Some(Arc::new(x) as Arc<dyn FftExecutor<f64> + Send + Sync>));
+                        .map(|x| Some(Arc::new(x) as crate::fused_stages::Stage<f64>));
                 }
             }
             use crate::neon::NeonMixedRadix16;
             NeonMixedRadix16::new(right_fft)
-                .map(|x| Some(Arc::new(x) as Arc<dyn FftExecutor<f64> + Send + Sync>))
+                .map(|x| Some(Arc::new(x) as crate::fused_stages::Stage<f64>))
         }
         #[cfg(all(target_arch = "x86_64", feature = "avx"))]
         {
             if has_valid_avx512vl() {
                 use crate::avx::Avx512vlMixedRadix16d;
                 return Avx512vlMixedRadix16d::new(right_fft)
-                    .map(|x| Some(Arc::new(x) as Arc<dyn FftExecutor<f64> + Send + Sync>));
+                    .map(|x| Some(Arc::new(x) as crate::fused_stages::Stage<f64>));
             }
         }
         #[cfg(not(all(target_arch = "aarch64", feature = "neon")))]
@@ -1466,7 +1466,7 @@ impl AlgorithmFactory<f64> for f64 {
     #[allow(unused)]
     fn mixed_radix_butterfly9(
         right_fft: Arc<dyn FftExecutor<f64> + Send + Sync>,
-    ) -> Result<Option<Arc<dyn FftExecutor<f64> + Send + Sync>>, ZaftError> {
+    ) -> Result<Option<crate::fused_stages::Stage<f64>>, ZaftError> {
         make_mixed_radix_with_wasm!(
             right_fft,
             AvxMixedRadix9d,
@@ -1479,7 +1479,7 @@ impl AlgorithmFactory<f64> for f64 {
     #[allow(unused)]
     fn mixed_radix_butterfly10(
         right_fft: Arc<dyn FftExecutor<f64> + Send + Sync>,
-    ) -> Result<Option<Arc<dyn FftExecutor<f64> + Send + Sync>>, ZaftError> {
+    ) -> Result<Option<crate::fused_stages::Stage<f64>>, ZaftError> {
         make_mixed_radix!(
             right_fft,
             AvxMixedRadix10d,
@@ -1491,7 +1491,7 @@ impl AlgorithmFactory<f64> for f64 {
     #[allow(unused)]
     fn mixed_radix_butterfly11(
         right_fft: Arc<dyn FftExecutor<f64> + Send + Sync>,
-    ) -> Result<Option<Arc<dyn FftExecutor<f64> + Send + Sync>>, ZaftError> {
+    ) -> Result<Option<crate::fused_stages::Stage<f64>>, ZaftError> {
         make_mixed_radix!(
             right_fft,
             AvxMixedRadix11d,
@@ -1503,7 +1503,7 @@ impl AlgorithmFactory<f64> for f64 {
     #[allow(unused)]
     fn mixed_radix_butterfly12(
         right_fft: Arc<dyn FftExecutor<f64> + Send + Sync>,
-    ) -> Result<Option<Arc<dyn FftExecutor<f64> + Send + Sync>>, ZaftError> {
+    ) -> Result<Option<crate::fused_stages::Stage<f64>>, ZaftError> {
         make_mixed_radix!(
             right_fft,
             AvxMixedRadix12d,
@@ -1515,7 +1515,7 @@ impl AlgorithmFactory<f64> for f64 {
     #[allow(unused)]
     fn mixed_radix_butterfly13(
         right_fft: Arc<dyn FftExecutor<f64> + Send + Sync>,
-    ) -> Result<Option<Arc<dyn FftExecutor<f64> + Send + Sync>>, ZaftError> {
+    ) -> Result<Option<crate::fused_stages::Stage<f64>>, ZaftError> {
         make_mixed_radix!(
             right_fft,
             AvxMixedRadix13d,
