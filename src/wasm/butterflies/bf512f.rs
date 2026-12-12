@@ -27,6 +27,7 @@
  * // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 use crate::store::BidirectionalStore;
+use crate::util::heap_array;
 use crate::wasm::column::ColumnButterfly32f;
 use crate::wasm::store::WasmStoreF;
 use crate::wasm::transpose::transpose_f32x2_2x2;
@@ -45,7 +46,7 @@ impl WasmButterfly512f {
     pub(crate) fn new(fft_direction: FftDirection) -> Self {
         Self {
             direction: fft_direction,
-            twiddles: Box::new(gen_butterfly_twiddles_f32(32, 16, fft_direction, 512)),
+            twiddles: heap_array(gen_butterfly_twiddles_f32(32, 16, fft_direction, 512)),
             bf32: ColumnButterfly32f::new(fft_direction),
         }
     }

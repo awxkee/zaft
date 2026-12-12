@@ -32,6 +32,7 @@ use crate::avx::butterflies::shared::{boring_avx_butterfly, gen_butterfly_twiddl
 use crate::avx::mixed::{AvxStoreD, ColumnButterfly4d, ColumnButterfly12d};
 use crate::avx::transpose::transpose_f64x2_2x2;
 use crate::store::BidirectionalStore;
+use crate::util::inline_array;
 use crate::{FftDirection, FftExecutor, ZaftError};
 use num_complex::Complex;
 use std::mem::MaybeUninit;
@@ -40,7 +41,7 @@ pub(crate) struct AvxButterfly48d {
     direction: FftDirection,
     bf4: ColumnButterfly4d,
     bf12: ColumnButterfly12d,
-    twiddles: [AvxStoreD; 18],
+    twiddles: [[AvxStoreD; 2]; 18],
 }
 
 impl AvxButterfly48d {
@@ -52,7 +53,12 @@ impl AvxButterfly48d {
     pub(crate) fn new_init(fft_direction: FftDirection) -> Self {
         Self {
             direction: fft_direction,
-            twiddles: gen_butterfly_twiddles_f64(12, 4, fft_direction, 48),
+            twiddles: inline_array(
+                gen_butterfly_twiddles_f64(12, 4, fft_direction, 48)
+                    .iter()
+                    .map(|x| x.split())
+                    .collect(),
+            ),
             bf12: ColumnButterfly12d::new(fft_direction),
             bf4: ColumnButterfly4d::new(fft_direction),
         }
@@ -116,11 +122,9 @@ impl AvxButterfly48d {
                 rows2 = self.bf4.exec(rows2);
 
                 for i in 1..4 {
-                    rows0[i] = AvxStoreD::mul_by_complex(rows0[i], self.twiddles[i - 1 + 9 * k]);
-                    rows1[i] =
-                        AvxStoreD::mul_by_complex(rows1[i], self.twiddles[i - 1 + 9 * k + 3]);
-                    rows2[i] =
-                        AvxStoreD::mul_by_complex(rows2[i], self.twiddles[i - 1 + 9 * k + 6]);
+                    rows0[i] = AvxStoreD::mul_by_split(rows0[i], self.twiddles[i - 1 + 9 * k]);
+                    rows1[i] = AvxStoreD::mul_by_split(rows1[i], self.twiddles[i - 1 + 9 * k + 3]);
+                    rows2[i] = AvxStoreD::mul_by_split(rows2[i], self.twiddles[i - 1 + 9 * k + 6]);
                 }
 
                 let transposed = transpose_6x4(rows0, rows1, rows2);

@@ -30,6 +30,7 @@ use crate::avx::butterflies::bf16::transpose_4x4;
 use crate::avx::butterflies::shared::{boring_avx_butterfly, gen_butterfly_twiddles_f64};
 use crate::avx::mixed::{AvxStoreD, ColumnButterfly4d, ColumnButterfly7d};
 use crate::store::BidirectionalStore;
+use crate::util::inline_array;
 use crate::{FftDirection, FftExecutor, ZaftError};
 use num_complex::Complex;
 
@@ -59,7 +60,7 @@ pub(crate) struct AvxButterfly28d {
     direction: FftDirection,
     bf7: ColumnButterfly7d,
     bf4: ColumnButterfly4d,
-    twiddles: [AvxStoreD; 12],
+    twiddles: [[AvxStoreD; 2]; 12],
 }
 
 impl AvxButterfly28d {
@@ -70,7 +71,12 @@ impl AvxButterfly28d {
     #[target_feature(enable = "avx2")]
     fn new_init(fft_direction: FftDirection) -> Self {
         Self {
-            twiddles: gen_butterfly_twiddles_f64(7, 4, fft_direction, 28),
+            twiddles: inline_array(
+                gen_butterfly_twiddles_f64(7, 4, fft_direction, 28)
+                    .iter()
+                    .map(|x| x.split())
+                    .collect(),
+            ),
             bf7: ColumnButterfly7d::new(fft_direction),
             bf4: ColumnButterfly4d::new(fft_direction),
             direction: fft_direction,
@@ -100,10 +106,10 @@ impl AvxButterfly28d {
         rows3 = self.bf4.exec(rows3);
 
         for i in 1..4 {
-            rows0[i] = AvxStoreD::mul_by_complex(rows0[i], self.twiddles[i - 1]);
-            rows1[i] = AvxStoreD::mul_by_complex(rows1[i], self.twiddles[i - 1 + 3]);
-            rows2[i] = AvxStoreD::mul_by_complex(rows2[i], self.twiddles[i - 1 + 6]);
-            rows3[i] = AvxStoreD::mul_by_complex(rows3[i], self.twiddles[i - 1 + 9]);
+            rows0[i] = AvxStoreD::mul_by_split(rows0[i], self.twiddles[i - 1]);
+            rows1[i] = AvxStoreD::mul_by_split(rows1[i], self.twiddles[i - 1 + 3]);
+            rows2[i] = AvxStoreD::mul_by_split(rows2[i], self.twiddles[i - 1 + 6]);
+            rows3[i] = AvxStoreD::mul_by_split(rows3[i], self.twiddles[i - 1 + 9]);
         }
 
         let t = transpose_7x4(rows0, rows1, rows2, rows3);

@@ -75,7 +75,6 @@ pub(crate) struct R2CFftEvenInterceptor<T> {
     zero_copy: bool,
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) struct R2CFftOddInterceptor<T> {
     intercept: Arc<dyn FftExecutor<T> + Send + Sync>,
     length: usize,
@@ -83,7 +82,6 @@ pub(crate) struct R2CFftOddInterceptor<T> {
     intercept_scratch_length: usize,
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
 impl<T: FftSample> R2CFftOddInterceptor<T>
 where
     f64: AsPrimitive<T>,
@@ -115,7 +113,6 @@ where
     }
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
 impl<T: FftSample> R2CFftExecutor<T> for R2CFftOddInterceptor<T>
 where
     f64: AsPrimitive<T>,

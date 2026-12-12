@@ -33,6 +33,7 @@ use crate::avx::mixed::{AvxStoreD, AvxStoreF, ColumnButterfly7d, ColumnButterfly
 use crate::avx::transpose::{store_transpose_7x7_f32, transpose_7x7_f64};
 use crate::store::BidirectionalStore;
 use crate::util::compute_twiddle;
+use crate::util::inline_array;
 use crate::{FftDirection, FftExecutor, ZaftError};
 use num_complex::Complex;
 
@@ -169,7 +170,7 @@ impl AvxButterfly49f {
         unsafe {
             Self {
                 direction: fft_direction,
-                twiddles: gen_butterfly_twiddles_f32(7, 7, fft_direction, 49),
+                twiddles: inline_array(gen_butterfly_twiddles_f32(7, 7, fft_direction, 49)),
                 bf7: ColumnButterfly7f::new(fft_direction),
             }
         }

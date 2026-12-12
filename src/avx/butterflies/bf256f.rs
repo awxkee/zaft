@@ -33,6 +33,7 @@ use crate::avx::butterflies::shared::{
 };
 use crate::avx::mixed::{AvxStoreF, ColumnButterfly32f};
 use crate::store::BidirectionalStore;
+use crate::util::heap_array;
 use crate::{FftDirection, FftExecutor, ZaftError};
 use num_complex::Complex;
 use std::mem::MaybeUninit;
@@ -42,7 +43,7 @@ macro_rules! define_bf256 {
         pub(crate) struct $bf_name {
             direction: FftDirection,
             bf32: ColumnButterfly32f,
-            twiddles: Box<[AvxStoreF; 56]>,
+            twiddles: Box<[[AvxStoreF; 2]; 56]>,
         }
 
         impl $bf_name {
@@ -54,7 +55,12 @@ macro_rules! define_bf256 {
             pub(crate) fn new_init(fft_direction: FftDirection) -> Self {
                 Self {
                     direction: fft_direction,
-                    twiddles: Box::new(gen_butterfly_twiddles_f32(32, 8, fft_direction, 256)),
+                    twiddles: heap_array(
+                        gen_butterfly_twiddles_f32(32, 8, fft_direction, 256)
+                            .iter()
+                            .map(|x| x.split())
+                            .collect(),
+                    ),
                     bf32: ColumnButterfly32f::new(fft_direction),
                 }
             }
@@ -75,9 +81,9 @@ macro_rules! define_bf256 {
 
                         rows = self.bf32.bf16.bf8.exec(rows);
 
-                        let q1 = AvxStoreF::mul_by_complex(rows[1], self.twiddles[7 * k]);
-                        let q2 = AvxStoreF::mul_by_complex(rows[2], self.twiddles[7 * k + 1]);
-                        let q3 = AvxStoreF::mul_by_complex(rows[3], self.twiddles[7 * k + 2]);
+                        let q1 = AvxStoreF::mul_by_split(rows[1], self.twiddles[7 * k]);
+                        let q2 = AvxStoreF::mul_by_split(rows[2], self.twiddles[7 * k + 1]);
+                        let q3 = AvxStoreF::mul_by_split(rows[3], self.twiddles[7 * k + 2]);
                         use crate::avx::transpose::transpose_f32x2_4x4_aos;
                         let t = transpose_f32x2_4x4_aos([rows[0], q1, q2, q3]);
                         t[0].write_u(dst.get_unchecked_mut(k * 4 * 8..));
@@ -87,19 +93,19 @@ macro_rules! define_bf256 {
 
                         {
                             let i = 1;
-                            let q0 = AvxStoreF::mul_by_complex(
+                            let q0 = AvxStoreF::mul_by_split(
                                 rows[i * 4],
                                 self.twiddles[(i - 1) * 4 + 3 + 7 * k],
                             );
-                            let q1 = AvxStoreF::mul_by_complex(
+                            let q1 = AvxStoreF::mul_by_split(
                                 rows[i * 4 + 1],
                                 self.twiddles[(i - 1) * 4 + 4 + 7 * k],
                             );
-                            let q2 = AvxStoreF::mul_by_complex(
+                            let q2 = AvxStoreF::mul_by_split(
                                 rows[i * 4 + 2],
                                 self.twiddles[(i - 1) * 4 + 5 + 7 * k],
                             );
-                            let q3 = AvxStoreF::mul_by_complex(
+                            let q3 = AvxStoreF::mul_by_split(
                                 rows[i * 4 + 3],
                                 self.twiddles[(i - 1) * 4 + 6 + 7 * k],
                             );

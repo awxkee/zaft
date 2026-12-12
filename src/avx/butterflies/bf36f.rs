@@ -29,11 +29,12 @@
 #![allow(clippy::needless_range_loop)]
 
 use crate::avx::butterflies::shared::boring_avx_butterfly;
+use crate::avx::butterflies::shared::gen_butterfly_twiddles_interleaved_columns_f32;
 use crate::avx::mixed::{AvxStoreF, ColumnButterfly4f, ColumnButterfly9f, SseStoreF};
 use crate::avx::transpose::avx_transpose_f32x2_4x4_impl;
 use crate::avx::util::_mm_unpacklo_ps64;
 use crate::store::BidirectionalStore;
-use crate::util::compute_twiddle;
+use crate::util::inline_array;
 use crate::{FftDirection, FftExecutor, ZaftError};
 use num_complex::Complex;
 use std::arch::x86_64::*;
@@ -73,40 +74,6 @@ pub(crate) struct AvxButterfly36f {
     bf9: ColumnButterfly9f,
 }
 
-#[inline]
-#[target_feature(enable = "avx2")]
-unsafe fn make_mixedradix_twiddle_chunk(
-    x: usize,
-    y: usize,
-    len: usize,
-    direction: FftDirection,
-) -> AvxStoreF {
-    let mut twiddle_chunk = [Complex::<f32>::default(); 4];
-    for i in 0..4 {
-        twiddle_chunk[i] = compute_twiddle(y * (x + i), len, direction);
-    }
-
-    AvxStoreF::from_complex_ref(twiddle_chunk.as_slice())
-}
-
-macro_rules! gen_butterfly_twiddles_interleaved_columns {
-    ($num_rows:expr, $num_cols:expr, $skip_cols:expr, $direction: expr) => {{
-        const FFT_LEN: usize = $num_rows * $num_cols;
-        const TWIDDLE_ROWS: usize = $num_rows - 1;
-        const TWIDDLE_COLS: usize = $num_cols - $skip_cols;
-        const TWIDDLE_VECTOR_COLS: usize = TWIDDLE_COLS / 4;
-        const TWIDDLE_VECTOR_COUNT: usize = TWIDDLE_VECTOR_COLS * TWIDDLE_ROWS;
-        let mut twiddles = [AvxStoreF::zero(); TWIDDLE_VECTOR_COUNT];
-        for index in 0..TWIDDLE_VECTOR_COUNT {
-            let y = (index / TWIDDLE_VECTOR_COLS) + 1;
-            let x = (index % TWIDDLE_VECTOR_COLS) * 4 + $skip_cols;
-
-            twiddles[index] = make_mixedradix_twiddle_chunk(x, y, FFT_LEN, $direction);
-        }
-        twiddles
-    }};
-}
-
 impl AvxButterfly36f {
     pub(crate) fn new(direction: FftDirection) -> Self {
         unsafe { Self::new_init(direction) }
@@ -116,7 +83,9 @@ impl AvxButterfly36f {
     fn new_init(direction: FftDirection) -> Self {
         AvxButterfly36f {
             direction,
-            twiddles: unsafe { gen_butterfly_twiddles_interleaved_columns!(4, 9, 1, direction) },
+            twiddles: inline_array(gen_butterfly_twiddles_interleaved_columns_f32(
+                4, 9, 1, direction,
+            )),
             bf4: ColumnButterfly4f::new(direction),
             bf9: ColumnButterfly9f::new(direction),
         }

@@ -189,7 +189,6 @@ pub(crate) use bf1024d::{Avx512vlButterfly1024d, AvxButterfly1024d};
 pub(crate) use bf1024f::{Avx512vlButterfly1024f, AvxButterfly1024f};
 pub(crate) use bf2048d::Avx512vlButterfly2048d;
 pub(crate) use bf2048f::Avx512vlButterfly2048f;
-use num_complex::Complex;
 pub(crate) use shared::AvxButterfly;
 
 macro_rules! shift_loadl {
@@ -325,103 +324,6 @@ macro_rules! shift_store4 {
 }
 
 pub(crate) use shift_store4;
-
-#[inline]
-#[target_feature(enable = "avx2")]
-pub(crate) unsafe fn make_mixedradix_twiddle_chunk_f64(
-    x: usize,
-    y: usize,
-    len: usize,
-    direction: FftDirection,
-) -> AvxStoreD {
-    let mut twiddle_chunk = [Complex::<f64>::default(); 4];
-    #[allow(clippy::needless_range_loop)]
-    for i in 0..4 {
-        twiddle_chunk[i] = compute_twiddle(y * (x + i), len, direction);
-    }
-
-    AvxStoreD::from_complex_ref(twiddle_chunk.as_slice())
-}
-
-#[inline]
-#[target_feature(enable = "avx2")]
-pub(crate) unsafe fn make_mixedradix_twiddle_chunk_f32(
-    x: usize,
-    y: usize,
-    len: usize,
-    direction: FftDirection,
-) -> AvxStoreF {
-    let mut twiddle_chunk = [Complex::<f32>::default(); 4];
-    #[allow(clippy::needless_range_loop)]
-    for i in 0..4 {
-        twiddle_chunk[i] = compute_twiddle(y * (x + i), len, direction);
-    }
-
-    AvxStoreF::from_complex_ref(twiddle_chunk.as_slice())
-}
-
-macro_rules! gen_butterfly_twiddles_interleaved_columns_f64 {
-    ($num_rows:expr, $num_cols:expr, $skip_cols:expr, $direction: expr) => {{
-        const FFT_LEN: usize = $num_rows * $num_cols;
-        const TWIDDLE_ROWS: usize = $num_rows - 1;
-        const TWIDDLE_COLS: usize = $num_cols - $skip_cols;
-        const TWIDDLE_VECTOR_COLS: usize = TWIDDLE_COLS / 2;
-        const TWIDDLE_VECTOR_COUNT: usize = TWIDDLE_VECTOR_COLS * TWIDDLE_ROWS;
-        let mut twiddles = [AvxStoreD::zero(); TWIDDLE_VECTOR_COUNT];
-        for index in 0..TWIDDLE_VECTOR_COUNT {
-            let y = (index / TWIDDLE_VECTOR_COLS) + 1;
-            let x = (index % TWIDDLE_VECTOR_COLS) * 2 + $skip_cols;
-
-            use crate::avx::butterflies::make_mixedradix_twiddle_chunk_f64;
-
-            twiddles[index] = make_mixedradix_twiddle_chunk_f64(x, y, FFT_LEN, $direction);
-        }
-        twiddles
-    }};
-}
-
-macro_rules! gen_butterfly_twiddles_interleaved_columns_f32 {
-    ($num_rows:expr, $num_cols:expr, $skip_cols:expr, $direction: expr) => {{
-        const FFT_LEN: usize = $num_rows * $num_cols;
-        const TWIDDLE_ROWS: usize = $num_rows - 1;
-        const TWIDDLE_COLS: usize = $num_cols - $skip_cols;
-        const TWIDDLE_VECTOR_COLS: usize = TWIDDLE_COLS / 4;
-        const TWIDDLE_VECTOR_COUNT: usize = TWIDDLE_VECTOR_COLS * TWIDDLE_ROWS;
-        let mut twiddles = [AvxStoreF::zero(); TWIDDLE_VECTOR_COUNT];
-        for index in 0..TWIDDLE_VECTOR_COUNT {
-            let y = (index / TWIDDLE_VECTOR_COLS) + 1;
-            let x = (index % TWIDDLE_VECTOR_COLS) * 4 + $skip_cols;
-
-            use crate::avx::butterflies::make_mixedradix_twiddle_chunk_f32;
-
-            twiddles[index] = make_mixedradix_twiddle_chunk_f32(x, y, FFT_LEN, $direction);
-        }
-        twiddles
-    }};
-}
-
-macro_rules! gen_butterfly_twiddles_separated_columns_f32 {
-    ($num_rows:expr, $num_cols:expr, $skip_cols:expr, $direction: expr) => {{
-        const FFT_LEN: usize = $num_rows * $num_cols;
-        const TWIDDLE_ROWS: usize = $num_rows - 1;
-        const TWIDDLE_COLS: usize = $num_cols - $skip_cols;
-        const TWIDDLE_VECTOR_COLS: usize = TWIDDLE_COLS / 4;
-        const TWIDDLE_VECTOR_COUNT: usize = TWIDDLE_VECTOR_COLS * TWIDDLE_ROWS;
-        let mut twiddles = [AvxStoreF::zero(); TWIDDLE_VECTOR_COUNT];
-        for index in 0..TWIDDLE_VECTOR_COUNT {
-            let y = (index % TWIDDLE_ROWS) + 1;
-            let x = (index / TWIDDLE_ROWS) * 4 + $skip_cols;
-            use crate::avx::butterflies::make_mixedradix_twiddle_chunk_f32;
-            twiddles[index] = make_mixedradix_twiddle_chunk_f32(x, y, FFT_LEN, $direction);
-        }
-        twiddles
-    }};
-}
-
-pub(crate) use gen_butterfly_twiddles_separated_columns_f32;
-
-pub(crate) use gen_butterfly_twiddles_interleaved_columns_f32;
-pub(crate) use gen_butterfly_twiddles_interleaved_columns_f64;
 
 #[cfg(test)]
 macro_rules! test_avx_butterfly {
@@ -672,9 +574,6 @@ macro_rules! test_oof_avx_butterfly {
     };
 }
 
-use crate::FftDirection;
-use crate::avx::mixed::{AvxStoreD, AvxStoreF};
-use crate::util::compute_twiddle;
 #[cfg(test)]
 pub(crate) use test_oof_avx_butterfly;
 

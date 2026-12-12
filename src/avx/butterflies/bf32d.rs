@@ -26,11 +26,12 @@
  * // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
-use crate::avx::butterflies::gen_butterfly_twiddles_interleaved_columns_f64;
 use crate::avx::butterflies::shared::boring_avx_butterfly;
+use crate::avx::butterflies::shared::gen_butterfly_twiddles_interleaved_columns_f64;
 use crate::avx::mixed::{AvxStoreD, ColumnButterfly8d};
 use crate::avx::transpose::transpose_f64x2_2x2;
 use crate::store::BidirectionalStore;
+use crate::util::inline_array;
 use crate::{FftDirection, FftExecutor, R2CFftExecutor, ZaftError};
 use num_complex::Complex;
 
@@ -85,9 +86,9 @@ impl AvxButterfly32d {
     pub(crate) fn new(direction: FftDirection) -> AvxButterfly32d {
         Self {
             direction,
-            twiddles: unsafe {
-                gen_butterfly_twiddles_interleaved_columns_f64!(4, 8, 0, direction)
-            },
+            twiddles: inline_array(unsafe {
+                gen_butterfly_twiddles_interleaved_columns_f64(4, 8, 0, direction)
+            }),
             bf8: unsafe { ColumnButterfly8d::new(direction) },
         }
     }

@@ -130,7 +130,7 @@ impl ColumnButterfly32f {
     #[target_feature(enable = "avx2", enable = "fma")]
     pub(crate) fn exec_transpose_streaming<
         A: Fn(usize) -> AvxStoreF,
-        T: Fn(usize) -> AvxStoreF,
+        T: Fn(usize) -> [AvxStoreF; 2],
         J: FnMut(usize, AvxStoreF),
     >(
         &self,
@@ -204,9 +204,9 @@ impl ColumnButterfly32f {
         ]);
 
         {
-            let q1 = AvxStoreF::mul_by_complex(output1[0], twiddle(0));
-            let q2 = AvxStoreF::mul_by_complex(output2[0], twiddle(1));
-            let q3 = AvxStoreF::mul_by_complex(output3[0], twiddle(2));
+            let q1 = AvxStoreF::mul_by_split(output1[0], twiddle(0));
+            let q2 = AvxStoreF::mul_by_split(output2[0], twiddle(1));
+            let q3 = AvxStoreF::mul_by_split(output3[0], twiddle(2));
             let t = transpose_f32x2_4x4_aos([output0[0], q1, q2, q3]);
             store(0, t[0]);
             store(1, t[1]);
@@ -215,10 +215,10 @@ impl ColumnButterfly32f {
         }
 
         for q in 1..8 {
-            let q0 = AvxStoreF::mul_by_complex(output0[q], twiddle(q * 4 - 1));
-            let q1 = AvxStoreF::mul_by_complex(output1[q], twiddle(q * 4));
-            let q2 = AvxStoreF::mul_by_complex(output2[q], twiddle(q * 4 + 1));
-            let q3 = AvxStoreF::mul_by_complex(output3[q], twiddle(q * 4 + 2));
+            let q0 = AvxStoreF::mul_by_split(output0[q], twiddle(q * 4 - 1));
+            let q1 = AvxStoreF::mul_by_split(output1[q], twiddle(q * 4));
+            let q2 = AvxStoreF::mul_by_split(output2[q], twiddle(q * 4 + 1));
+            let q3 = AvxStoreF::mul_by_split(output3[q], twiddle(q * 4 + 2));
             let t = transpose_f32x2_4x4_aos([q0, q1, q2, q3]);
             store(q * 4, t[0]);
             store(q * 4 + 1, t[1]);
@@ -327,7 +327,7 @@ impl ColumnButterfly32d {
     #[target_feature(enable = "avx2", enable = "fma")]
     pub(crate) fn exec_transpose_streaming<
         A: Fn(usize) -> AvxStoreD,
-        T: Fn(usize) -> AvxStoreD,
+        T: Fn(usize) -> [AvxStoreD; 2],
         J: FnMut(usize, AvxStoreD),
     >(
         &self,
@@ -401,9 +401,9 @@ impl ColumnButterfly32d {
         ]);
 
         {
-            let q1 = AvxStoreD::mul_by_complex(output1[0], twiddle(0));
-            let q2 = AvxStoreD::mul_by_complex(output2[0], twiddle(1));
-            let q3 = AvxStoreD::mul_by_complex(output3[0], twiddle(2));
+            let q1 = AvxStoreD::mul_by_split(output1[0], twiddle(0));
+            let q2 = AvxStoreD::mul_by_split(output2[0], twiddle(1));
+            let q3 = AvxStoreD::mul_by_split(output3[0], twiddle(2));
             let t = transpose_f64x2_2x2d([output0[0], q1]);
             let t1 = transpose_f64x2_2x2d([q2, q3]);
             store(0, t[0]);
@@ -413,10 +413,10 @@ impl ColumnButterfly32d {
         }
 
         for q in 1..8 {
-            let q0 = AvxStoreD::mul_by_complex(output0[q], twiddle(q * 4 - 1));
-            let q1 = AvxStoreD::mul_by_complex(output1[q], twiddle(q * 4));
-            let q2 = AvxStoreD::mul_by_complex(output2[q], twiddle(q * 4 + 1));
-            let q3 = AvxStoreD::mul_by_complex(output3[q], twiddle(q * 4 + 2));
+            let q0 = AvxStoreD::mul_by_split(output0[q], twiddle(q * 4 - 1));
+            let q1 = AvxStoreD::mul_by_split(output1[q], twiddle(q * 4));
+            let q2 = AvxStoreD::mul_by_split(output2[q], twiddle(q * 4 + 1));
+            let q3 = AvxStoreD::mul_by_split(output3[q], twiddle(q * 4 + 2));
             let t = transpose_f64x2_2x2d([q0, q1]);
             let t1 = transpose_f64x2_2x2d([q2, q3]);
             store(q * 4, t[0]);

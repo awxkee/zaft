@@ -177,6 +177,26 @@ macro_rules! define_mixed_radix_neon_d {
             fn destructive_scratch_length(&self) -> usize {
                 self.oof_width_scratch_length
             }
+
+            fn column_stage(&self) -> Option<&dyn crate::fused_stages::ColumnStage<f64>> {
+                Some(self)
+            }
+        }
+
+        impl crate::fused_stages::ColumnStage<f64> for $radix_name {
+            #[allow(unused_unsafe)]
+            fn process_columns(&self, chunk: &mut [Complex<f64>]) {
+                unsafe { self.process_columns_in_place(chunk) }
+            }
+
+            #[allow(unused_unsafe)]
+            fn process_columns_out_of_place(&self, src: &[Complex<f64>], dst: &mut [Complex<f64>]) {
+                unsafe { self.process_oof_columns(src, dst) }
+            }
+
+            fn child(&self) -> &Arc<dyn FftExecutor<f64> + Send + Sync> {
+                &self.width_executor
+            }
         }
 
         impl $radix_name {
@@ -513,6 +533,26 @@ macro_rules! define_mixed_radix_neon_f {
             #[inline]
             fn destructive_scratch_length(&self) -> usize {
                 self.oof_width_scratch_length
+            }
+
+            fn column_stage(&self) -> Option<&dyn crate::fused_stages::ColumnStage<f32>> {
+                Some(self)
+            }
+        }
+
+        impl crate::fused_stages::ColumnStage<f32> for $radix_name {
+            #[allow(unused_unsafe)]
+            fn process_columns(&self, chunk: &mut [Complex<f32>]) {
+                unsafe { self.process_columns_in_place(chunk) }
+            }
+
+            #[allow(unused_unsafe)]
+            fn process_columns_out_of_place(&self, src: &[Complex<f32>], dst: &mut [Complex<f32>]) {
+                unsafe { self.process_oof_columns(src, dst) }
+            }
+
+            fn child(&self) -> &Arc<dyn FftExecutor<f32> + Send + Sync> {
+                &self.width_executor
             }
         }
 

@@ -51,6 +51,15 @@ impl ColumnButterfly16d {
 }
 
 impl ColumnButterfly16d {
+    #[inline(always)]
+    pub(crate) fn exec(&self, v: [AvxStoreD; 16]) -> [AvxStoreD; 16] {
+        unsafe {
+            let mut output = [AvxStoreD::zero(); 16];
+            self.exec_streaming(|i| v[i], |i, value| output[i] = value);
+            output
+        }
+    }
+
     #[inline]
     #[target_feature(enable = "avx2", enable = "fma")]
     pub(crate) fn exec_streaming<A: Fn(usize) -> AvxStoreD, J: FnMut(usize, AvxStoreD)>(
@@ -107,7 +116,7 @@ impl ColumnButterfly16d {
     #[target_feature(enable = "avx2", enable = "fma")]
     pub(crate) fn exec_transpose_streaming<
         A: Fn(usize) -> AvxStoreD,
-        T: Fn(usize) -> AvxStoreD,
+        T: Fn(usize) -> [AvxStoreD; 2],
         J: FnMut(usize, AvxStoreD),
     >(
         &self,
@@ -138,9 +147,9 @@ impl ColumnButterfly16d {
         let r3 = self.bf8.bf4.exec([col0[3], col1[3], col2[3], col3[3]]);
 
         {
-            let q1 = AvxStoreD::mul_by_complex(r1[0], twiddle(0));
-            let q2 = AvxStoreD::mul_by_complex(r2[0], twiddle(1));
-            let q3 = AvxStoreD::mul_by_complex(r3[0], twiddle(2));
+            let q1 = AvxStoreD::mul_by_split(r1[0], twiddle(0));
+            let q2 = AvxStoreD::mul_by_split(r2[0], twiddle(1));
+            let q3 = AvxStoreD::mul_by_split(r3[0], twiddle(2));
             let t = transpose_f64x2_2x2d([r0[0], q1]);
             let t1 = transpose_f64x2_2x2d([q2, q3]);
             store(0, t[0]);
@@ -150,10 +159,10 @@ impl ColumnButterfly16d {
         }
 
         for i in 1..4 {
-            let q0 = AvxStoreD::mul_by_complex(r0[i], twiddle((i - 1) * 4 + 3));
-            let q1 = AvxStoreD::mul_by_complex(r1[i], twiddle((i - 1) * 4 + 4));
-            let q2 = AvxStoreD::mul_by_complex(r2[i], twiddle((i - 1) * 4 + 5));
-            let q3 = AvxStoreD::mul_by_complex(r3[i], twiddle((i - 1) * 4 + 6));
+            let q0 = AvxStoreD::mul_by_split(r0[i], twiddle((i - 1) * 4 + 3));
+            let q1 = AvxStoreD::mul_by_split(r1[i], twiddle((i - 1) * 4 + 4));
+            let q2 = AvxStoreD::mul_by_split(r2[i], twiddle((i - 1) * 4 + 5));
+            let q3 = AvxStoreD::mul_by_split(r3[i], twiddle((i - 1) * 4 + 6));
             let t = transpose_f64x2_2x2d([q0, q1]);
             let t1 = transpose_f64x2_2x2d([q2, q3]);
             store(i * 4, t[0]);
@@ -238,7 +247,7 @@ impl ColumnButterfly16f {
     #[target_feature(enable = "avx2", enable = "fma")]
     pub(crate) fn exec_transpose_streaming<
         A: Fn(usize) -> AvxStoreF,
-        T: Fn(usize) -> AvxStoreF,
+        T: Fn(usize) -> [AvxStoreF; 2],
         J: FnMut(usize, AvxStoreF),
     >(
         &self,
@@ -272,9 +281,9 @@ impl ColumnButterfly16f {
         let r3 = self.bf8.bf4.exec([col0[3], col1[3], col2[3], col3[3]]);
 
         {
-            let q1 = AvxStoreF::mul_by_complex(r1[0], twiddle(0));
-            let q2 = AvxStoreF::mul_by_complex(r2[0], twiddle(1));
-            let q3 = AvxStoreF::mul_by_complex(r3[0], twiddle(2));
+            let q1 = AvxStoreF::mul_by_split(r1[0], twiddle(0));
+            let q2 = AvxStoreF::mul_by_split(r2[0], twiddle(1));
+            let q3 = AvxStoreF::mul_by_split(r3[0], twiddle(2));
             let t = transpose_f32x2_4x4_aos([r0[0], q1, q2, q3]);
             store(0, t[0]);
             store(1, t[1]);
@@ -283,10 +292,10 @@ impl ColumnButterfly16f {
         }
 
         for i in 1..4 {
-            let q0 = AvxStoreF::mul_by_complex(r0[i], twiddle((i - 1) * 4 + 3));
-            let q1 = AvxStoreF::mul_by_complex(r1[i], twiddle((i - 1) * 4 + 4));
-            let q2 = AvxStoreF::mul_by_complex(r2[i], twiddle((i - 1) * 4 + 5));
-            let q3 = AvxStoreF::mul_by_complex(r3[i], twiddle((i - 1) * 4 + 6));
+            let q0 = AvxStoreF::mul_by_split(r0[i], twiddle((i - 1) * 4 + 3));
+            let q1 = AvxStoreF::mul_by_split(r1[i], twiddle((i - 1) * 4 + 4));
+            let q2 = AvxStoreF::mul_by_split(r2[i], twiddle((i - 1) * 4 + 5));
+            let q3 = AvxStoreF::mul_by_split(r3[i], twiddle((i - 1) * 4 + 6));
             let t = transpose_f32x2_4x4_aos([q0, q1, q2, q3]);
             store(i * 4, t[0]);
             store(i * 4 + 1, t[1]);

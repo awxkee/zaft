@@ -146,6 +146,11 @@ macro_rules! make_composite_butterfly_with_wasm {
                     use crate::neon::$neon_name;
                     Arc::new($neon_name::new($fft_direction))
                 }
+                #[cfg(all(target_arch = "x86_64", feature = "avx"))]
+                if has_valid_avx() {
+                    use crate::avx::$avx_name;
+                    return Arc::new($avx_name::new($fft_direction));
+                }
                 #[cfg(all(target_arch = "wasm32", feature = "wasm"))]
                 {
                     use crate::wasm::$wasm_name;
@@ -1096,6 +1101,17 @@ impl AlgorithmFactory<f64> for f64 {
                         return Some(Arc::new(AvxButterfly512d::new(_fft_direction)));
                     }
                 }
+                #[cfg(all(target_arch = "aarch64", feature = "neon"))]
+                {
+                    #[cfg(feature = "fcma")]
+                    if std::arch::is_aarch64_feature_detected!("fcma") {
+                        use crate::neon::NeonFcmaButterfly512d;
+                        return Some(Arc::new(NeonFcmaButterfly512d::new(_fft_direction)));
+                    }
+                    use crate::neon::NeonButterfly512d;
+                    Some(Arc::new(NeonButterfly512d::new(_fft_direction)))
+                }
+                #[cfg(not(all(target_arch = "aarch64", feature = "neon")))]
                 None
             })
             .clone()
@@ -1123,6 +1139,17 @@ impl AlgorithmFactory<f64> for f64 {
                         return Some(Arc::new(AvxButterfly1024d::new(_fft_direction)));
                     }
                 }
+                #[cfg(all(target_arch = "aarch64", feature = "neon"))]
+                {
+                    #[cfg(feature = "fcma")]
+                    if std::arch::is_aarch64_feature_detected!("fcma") {
+                        use crate::neon::NeonFcmaButterfly1024d;
+                        return Some(Arc::new(NeonFcmaButterfly1024d::new(_fft_direction)));
+                    }
+                    use crate::neon::NeonButterfly1024d;
+                    Some(Arc::new(NeonButterfly1024d::new(_fft_direction)))
+                }
+                #[cfg(not(all(target_arch = "aarch64", feature = "neon")))]
                 None
             })
             .clone()
@@ -1402,6 +1429,38 @@ impl AlgorithmFactory<f64> for f64 {
             NeonFcmaMixedRadix8,
             WasmMixedRadix8
         )
+    }
+
+    #[allow(unused)]
+    fn mixed_radix_butterfly16(
+        right_fft: Arc<dyn FftExecutor<f64> + Send + Sync>,
+    ) -> Result<Option<Arc<dyn FftExecutor<f64> + Send + Sync>>, ZaftError> {
+        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
+        {
+            #[cfg(feature = "fcma")]
+            {
+                if std::arch::is_aarch64_feature_detected!("fcma") {
+                    use crate::neon::NeonFcmaMixedRadix16;
+                    return NeonFcmaMixedRadix16::new(right_fft)
+                        .map(|x| Some(Arc::new(x) as Arc<dyn FftExecutor<f64> + Send + Sync>));
+                }
+            }
+            use crate::neon::NeonMixedRadix16;
+            NeonMixedRadix16::new(right_fft)
+                .map(|x| Some(Arc::new(x) as Arc<dyn FftExecutor<f64> + Send + Sync>))
+        }
+        #[cfg(all(target_arch = "x86_64", feature = "avx"))]
+        {
+            if has_valid_avx512vl() {
+                use crate::avx::Avx512vlMixedRadix16d;
+                return Avx512vlMixedRadix16d::new(right_fft)
+                    .map(|x| Some(Arc::new(x) as Arc<dyn FftExecutor<f64> + Send + Sync>));
+            }
+        }
+        #[cfg(not(all(target_arch = "aarch64", feature = "neon")))]
+        {
+            Ok(None)
+        }
     }
 
     #[allow(unused)]

@@ -833,3 +833,113 @@ impl Neg for NeonStoreD {
         unsafe { NeonStoreD::raw(vnegq_f64(self.v)) }
     }
 }
+
+/// Column-stage twiddles stored as `[re, re]` and `[im, -im]` lanes, so the
+/// product needs no shuffles of the twiddle itself. Twice the table of
+/// [`FcmaTwiddleF`], and about a tenth faster overall on composite lengths.
+pub(crate) struct SplitTwiddleF;
+
+impl SplitTwiddleF {
+    pub(crate) const PER_ROW: usize = 2;
+
+    /// [`Self::push`] for a pair of twiddles already packed in a vector.
+    #[inline]
+    pub(crate) fn push_store(twiddles: NeonStoreF, to: &mut Vec<NeonStoreF>) {
+        let mut pair = [Complex::<f32>::default(); 2];
+        twiddles.write(&mut pair);
+        Self::push(pair, to);
+    }
+
+    #[inline]
+    pub(crate) fn push(twiddles: [Complex<f32>; 2], to: &mut Vec<NeonStoreF>) {
+        let [a, b] = twiddles;
+        unsafe {
+            to.push(NeonStoreF::raw(vld1q_f32(
+                [a.re, a.re, b.re, b.re].as_ptr(),
+            )));
+            to.push(NeonStoreF::raw(vld1q_f32(
+                [a.im, -a.im, b.im, -b.im].as_ptr(),
+            )));
+        }
+    }
+
+    /// `value * twiddle[row]`; rounds the same way as [`NeonStoreF::mul_by_complex`].
+    ///
+    /// # Safety
+    /// `twiddles` must hold at least `2 * row + 2` entries.
+    #[inline(always)]
+    pub(crate) unsafe fn mul(value: NeonStoreF, twiddles: &[NeonStoreF], row: usize) -> NeonStoreF {
+        unsafe {
+            let scale = twiddles.get_unchecked(2 * row).v;
+            let cross = twiddles.get_unchecked(2 * row + 1).v;
+            NeonStoreF::raw(vfmaq_f32(
+                vrev64q_f32(vmulq_f32(cross, value.v)),
+                scale,
+                value.v,
+            ))
+        }
+    }
+
+    /// [`Self::mul`] for the first complex value of the vector only.
+    ///
+    /// # Safety
+    /// `twiddles` must hold at least `2 * row + 2` entries.
+    #[inline(always)]
+    pub(crate) unsafe fn mul_half(
+        value: NeonStoreFh,
+        twiddles: &[NeonStoreF],
+        row: usize,
+    ) -> NeonStoreFh {
+        unsafe {
+            let scale = vget_low_f32(twiddles.get_unchecked(2 * row).v);
+            let cross = vget_low_f32(twiddles.get_unchecked(2 * row + 1).v);
+            NeonStoreFh::raw(vfma_f32(
+                vrev64_f32(vmul_f32(cross, value.v)),
+                scale,
+                value.v,
+            ))
+        }
+    }
+}
+
+/// Column-stage twiddles stored as plain complex values for the FCMA product.
+#[cfg(feature = "fcma")]
+pub(crate) struct FcmaTwiddleF;
+
+#[cfg(feature = "fcma")]
+impl FcmaTwiddleF {
+    pub(crate) const PER_ROW: usize = 1;
+
+    /// [`Self::push`] for a pair of twiddles already packed in a vector.
+    #[inline]
+    pub(crate) fn push_store(twiddles: NeonStoreF, to: &mut Vec<NeonStoreF>) {
+        let mut pair = [Complex::<f32>::default(); 2];
+        twiddles.write(&mut pair);
+        Self::push(pair, to);
+    }
+
+    #[inline]
+    pub(crate) fn push(twiddles: [Complex<f32>; 2], to: &mut Vec<NeonStoreF>) {
+        to.push(NeonStoreF::from_complex_ref(twiddles.as_ref()));
+    }
+
+    /// # Safety
+    /// `twiddles` must hold at least `row + 1` entries.
+    #[inline]
+    #[target_feature(enable = "fcma")]
+    pub(crate) unsafe fn mul(value: NeonStoreF, twiddles: &[NeonStoreF], row: usize) -> NeonStoreF {
+        value.fcmul_fcma(unsafe { *twiddles.get_unchecked(row) })
+    }
+
+    /// # Safety
+    /// `twiddles` must hold at least `row + 1` entries.
+    #[inline]
+    #[target_feature(enable = "fcma")]
+    pub(crate) unsafe fn mul_half(
+        value: NeonStoreFh,
+        twiddles: &[NeonStoreF],
+        row: usize,
+    ) -> NeonStoreFh {
+        value.fcmul_fcma(unsafe { twiddles.get_unchecked(row).lo() })
+    }
+}

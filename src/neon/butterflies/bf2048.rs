@@ -27,7 +27,10 @@
  * // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 use crate::neon::butterflies::shared::{boring_neon_butterfly, gen_butterfly_twiddles_f32};
+#[cfg(feature = "fcma")]
+use crate::neon::mixed::FcmaTwiddleF;
 use crate::neon::mixed::NeonStoreF;
+use crate::neon::mixed::SplitTwiddleF;
 use crate::store::BidirectionalStore;
 use crate::util::compute_twiddle;
 use crate::{FftDirection, FftExecutor, ZaftError};
@@ -35,12 +38,12 @@ use num_complex::Complex;
 use std::mem::MaybeUninit;
 
 macro_rules! gen_bf2048f {
-    ($name: ident, $features: literal, $internal_bf32: ident, $mul: ident) => {
+    ($name: ident, $features: literal, $internal_bf32: ident, $mul: ident, $twiddle: ident) => {
 use crate::neon::mixed::$internal_bf32;
 pub(crate) struct $name {
     direction: FftDirection,
     bf32: $internal_bf32,
-    twiddles: Box<[NeonStoreF; 992]>,
+    twiddles: Vec<NeonStoreF>,
     twiddles64: [NeonStoreF; 7],
 }
 
@@ -48,12 +51,19 @@ impl $name {
     pub(crate) fn new(fft_direction: FftDirection) -> Self {
         Self {
             direction: fft_direction,
-            twiddles: Box::new(gen_butterfly_twiddles_f32(
+            twiddles: {
+                        let plain = gen_butterfly_twiddles_f32(
                 64,
                 32,
                 fft_direction,
                 2048,
-            )),
+            );
+                        let mut split = Vec::with_capacity(plain.len() * $twiddle::PER_ROW);
+                        for pair in plain {
+                            $twiddle::push_store(pair, &mut split);
+                        }
+                        split
+                    },
             twiddles64: [
                 NeonStoreF::from_complex(&compute_twiddle(1, 64, fft_direction)),
                 NeonStoreF::from_complex(&compute_twiddle(2, 64, fft_direction)),
@@ -187,7 +197,9 @@ impl $name {
             let tw = k * 31;
             self.bf32.exec_transpose_streaming(
                 |idx| NeonStoreF::from_complex_ref(chunk.slice_from(k * 2 + idx * 64..)),
-                |idx| self.twiddles[tw + idx],
+                |value, idx| unsafe {
+                            $twiddle::mul(value, &self.twiddles[tw * $twiddle::PER_ROW..], idx)
+                        },
                 |idx, val| unsafe {
                     let row = k * 2 + idx % 2;
                     let col = (idx / 2) * 2;
@@ -208,21 +220,24 @@ gen_bf2048f!(
     NeonButterfly2048f,
     "neon",
     ColumnButterfly32f,
-    mul_by_complex
+    mul_by_complex,
+    SplitTwiddleF
 );
 #[cfg(feature = "fcma")]
 gen_bf2048f!(
     NeonFcmaForwardButterfly2048f,
     "fcma",
     ColumnFcmaForwardButterfly32f,
-    fcmul_fcma
+    fcmul_fcma,
+    FcmaTwiddleF
 );
 #[cfg(feature = "fcma")]
 gen_bf2048f!(
     NeonFcmaInverseButterfly2048f,
     "fcma",
     ColumnFcmaInverseButterfly32f,
-    fcmul_fcma
+    fcmul_fcma,
+    FcmaTwiddleF
 );
 
 #[cfg(test)]

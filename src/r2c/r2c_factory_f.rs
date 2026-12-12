@@ -36,6 +36,38 @@ use crate::{FftDirection, Zaft};
 use crate::{FftExecutor, R2CFftExecutor, ZaftError};
 use std::sync::Arc;
 
+/// Radix of the fused stage for this real length, if any. Fusion is used
+/// where the complex planner already selects that mixed radix stage for the
+/// packed length, so only the first and final passes change.
+#[cfg(any(
+    all(target_arch = "aarch64", feature = "neon"),
+    all(target_arch = "x86_64", feature = "avx")
+))]
+pub(super) fn fused_even_r2c_radix_f32(length: usize) -> Option<usize> {
+    if !length.is_power_of_two() {
+        return None;
+    }
+    #[cfg(all(target_arch = "aarch64", feature = "neon"))]
+    {
+        #[cfg(feature = "fcma")]
+        if std::arch::is_aarch64_feature_detected!("fcma") {
+            return None;
+        }
+    }
+    #[cfg(all(target_arch = "x86_64", feature = "avx"))]
+    {
+        use crate::util::{has_valid_avx, has_valid_avx512vl};
+        if !has_valid_avx() || has_valid_avx512vl() {
+            return None;
+        }
+    }
+    match length / 2 {
+        4096 => Some(4),
+        packed if packed >= 8192 => Some(8),
+        _ => None,
+    }
+}
+
 macro_rules! make_default_butterfly {
     ($scalar_name: ident) => {{
         use crate::FftDirection;
@@ -215,6 +247,29 @@ impl R2CAlgorithmFactory<f32> for f32 {
             NeonButterfly32f,
             NeonFcmaButterfly32f
         )
+    }
+
+    #[cfg(any(
+        all(target_arch = "aarch64", feature = "neon"),
+        all(target_arch = "x86_64", feature = "avx")
+    ))]
+    fn fused_even_r2c(
+        length: usize,
+    ) -> Result<Option<Arc<dyn R2CFftExecutor<f32> + Send + Sync>>, ZaftError> {
+        use super::fused_even_r2c::FusedEvenR2c;
+        #[cfg(all(target_arch = "x86_64", feature = "avx"))]
+        use crate::avx::{AvxMixedRadix4f as Radix4, AvxMixedRadix8f as Radix8};
+        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
+        use crate::neon::{NeonMixedRadix4f as Radix4, NeonMixedRadix8f as Radix8};
+        let Some(radix) = fused_even_r2c_radix_f32(length) else {
+            return Ok(None);
+        };
+        let width = Zaft::strategy(length / 2 / radix, FftDirection::Forward)?;
+        Ok(Some(if radix == 4 {
+            Arc::new(FusedEvenR2c::new(Radix4::new(width)?)?)
+        } else {
+            Arc::new(FusedEvenR2c::new(Radix8::new(width)?)?)
+        }))
     }
 
     #[cfg(not(target_arch = "wasm32"))]

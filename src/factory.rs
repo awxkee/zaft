@@ -687,6 +687,11 @@ pub(crate) trait AlgorithmFactory<T> {
     ) -> Result<Option<Arc<dyn FftExecutor<T> + Send + Sync>>, ZaftError>;
 
     #[allow(unused)]
+    fn mixed_radix_butterfly16(
+        right_fft: Arc<dyn FftExecutor<T> + Send + Sync>,
+    ) -> Result<Option<Arc<dyn FftExecutor<T> + Send + Sync>>, ZaftError>;
+
+    #[allow(unused)]
     fn mixed_radix_butterfly9(
         right_fft: Arc<dyn FftExecutor<T> + Send + Sync>,
     ) -> Result<Option<Arc<dyn FftExecutor<T> + Send + Sync>>, ZaftError>;
@@ -1809,6 +1814,44 @@ impl AlgorithmFactory<f32> for f32 {
             all(target_arch = "aarch64", feature = "neon"),
             all(target_arch = "wasm32", feature = "wasm")
         )))]
+        {
+            Ok(None)
+        }
+    }
+
+    #[allow(unused)]
+    fn mixed_radix_butterfly16(
+        right_fft: Arc<dyn FftExecutor<f32> + Send + Sync>,
+    ) -> Result<Option<Arc<dyn FftExecutor<f32> + Send + Sync>>, ZaftError> {
+        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
+        {
+            #[cfg(feature = "fcma")]
+            {
+                if std::arch::is_aarch64_feature_detected!("fcma") {
+                    return if right_fft.direction() == FftDirection::Forward {
+                        use crate::neon::NeonFcmaForwardMixedRadix16f;
+                        NeonFcmaForwardMixedRadix16f::new(right_fft)
+                            .map(|x| Some(Arc::new(x) as Arc<dyn FftExecutor<f32> + Send + Sync>))
+                    } else {
+                        use crate::neon::NeonFcmaInverseMixedRadix16f;
+                        NeonFcmaInverseMixedRadix16f::new(right_fft)
+                            .map(|x| Some(Arc::new(x) as Arc<dyn FftExecutor<f32> + Send + Sync>))
+                    };
+                }
+            }
+            use crate::neon::NeonMixedRadix16f;
+            NeonMixedRadix16f::new(right_fft)
+                .map(|x| Some(Arc::new(x) as Arc<dyn FftExecutor<f32> + Send + Sync>))
+        }
+        #[cfg(all(target_arch = "x86_64", feature = "avx"))]
+        {
+            if has_valid_avx512vl() {
+                use crate::avx::Avx512vlMixedRadix16f;
+                return Avx512vlMixedRadix16f::new(right_fft)
+                    .map(|x| Some(Arc::new(x) as Arc<dyn FftExecutor<f32> + Send + Sync>));
+            }
+        }
+        #[cfg(not(all(target_arch = "aarch64", feature = "neon")))]
         {
             Ok(None)
         }

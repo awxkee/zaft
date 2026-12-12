@@ -32,6 +32,7 @@ use crate::avx::butterflies::shared::{boring_avx_butterfly, gen_butterfly_twiddl
 use crate::avx::mixed::{AvxStoreF, ColumnButterfly13f};
 use crate::avx::transpose::transpose_f32x2_4x4_aos;
 use crate::store::BidirectionalStore;
+use crate::util::heap_array;
 use crate::{FftDirection, FftExecutor, ZaftError};
 use num_complex::Complex;
 use std::mem::MaybeUninit;
@@ -39,7 +40,7 @@ use std::mem::MaybeUninit;
 pub(crate) struct AvxButterfly169f {
     direction: FftDirection,
     bf13: ColumnButterfly13f,
-    twiddles: Box<[AvxStoreF; 48]>,
+    twiddles: Box<[[AvxStoreF; 2]; 48]>,
 }
 
 impl AvxButterfly169f {
@@ -51,7 +52,12 @@ impl AvxButterfly169f {
     pub(crate) fn new_init(fft_direction: FftDirection) -> Self {
         Self {
             direction: fft_direction,
-            twiddles: Box::new(gen_butterfly_twiddles_f32(13, 13, fft_direction, 169)),
+            twiddles: heap_array(
+                gen_butterfly_twiddles_f32(13, 13, fft_direction, 169)
+                    .iter()
+                    .map(|x| x.split())
+                    .collect(),
+            ),
             bf13: ColumnButterfly13f::new(fft_direction),
         }
     }
@@ -74,9 +80,9 @@ impl AvxButterfly169f {
 
                 rows = self.bf13.exec(rows);
 
-                let q1 = AvxStoreF::mul_by_complex(rows[1], self.twiddles[12 * k]);
-                let q2 = AvxStoreF::mul_by_complex(rows[2], self.twiddles[12 * k + 1]);
-                let q3 = AvxStoreF::mul_by_complex(rows[3], self.twiddles[12 * k + 2]);
+                let q1 = AvxStoreF::mul_by_split(rows[1], self.twiddles[12 * k]);
+                let q2 = AvxStoreF::mul_by_split(rows[2], self.twiddles[12 * k + 1]);
+                let q3 = AvxStoreF::mul_by_split(rows[3], self.twiddles[12 * k + 2]);
                 let t = transpose_f32x2_4x4_aos([rows[0], q1, q2, q3]);
                 t[0].write_u(scratch.get_unchecked_mut(k * 4 * 13..));
                 t[1].write_u(scratch.get_unchecked_mut((k * 4 + 1) * 13..));
@@ -84,19 +90,19 @@ impl AvxButterfly169f {
                 t[3].write_u(scratch.get_unchecked_mut((k * 4 + 3) * 13..));
 
                 for i in 1..3 {
-                    let q0 = AvxStoreF::mul_by_complex(
+                    let q0 = AvxStoreF::mul_by_split(
                         rows[i * 4],
                         self.twiddles[(i - 1) * 4 + 3 + 12 * k],
                     );
-                    let q1 = AvxStoreF::mul_by_complex(
+                    let q1 = AvxStoreF::mul_by_split(
                         rows[i * 4 + 1],
                         self.twiddles[(i - 1) * 4 + 4 + 12 * k],
                     );
-                    let q2 = AvxStoreF::mul_by_complex(
+                    let q2 = AvxStoreF::mul_by_split(
                         rows[i * 4 + 2],
                         self.twiddles[(i - 1) * 4 + 5 + 12 * k],
                     );
-                    let q3 = AvxStoreF::mul_by_complex(
+                    let q3 = AvxStoreF::mul_by_split(
                         rows[i * 4 + 3],
                         self.twiddles[(i - 1) * 4 + 6 + 12 * k],
                     );
@@ -109,7 +115,7 @@ impl AvxButterfly169f {
 
                 {
                     let i = 3;
-                    let q0 = AvxStoreF::mul_by_complex(
+                    let q0 = AvxStoreF::mul_by_split(
                         rows[i * 4],
                         self.twiddles[(i - 1) * 4 + 3 + 12 * k],
                     );
@@ -134,26 +140,26 @@ impl AvxButterfly169f {
 
                 rows = self.bf13.exec(rows);
 
-                let q1 = AvxStoreF::mul_by_complex(rows[1], self.twiddles[12 * k]);
-                let q2 = AvxStoreF::mul_by_complex(rows[2], self.twiddles[12 * k + 1]);
-                let q3 = AvxStoreF::mul_by_complex(rows[3], self.twiddles[12 * k + 2]);
+                let q1 = AvxStoreF::mul_by_split(rows[1], self.twiddles[12 * k]);
+                let q2 = AvxStoreF::mul_by_split(rows[2], self.twiddles[12 * k + 1]);
+                let q3 = AvxStoreF::mul_by_split(rows[3], self.twiddles[12 * k + 2]);
                 let t = transpose_f32x2_4x4_aos([rows[0], q1, q2, q3]);
                 t[0].write_u(scratch.get_unchecked_mut(k * 4 * 13..));
 
                 for i in 1..3 {
-                    let q0 = AvxStoreF::mul_by_complex(
+                    let q0 = AvxStoreF::mul_by_split(
                         rows[i * 4],
                         self.twiddles[(i - 1) * 4 + 3 + 12 * k],
                     );
-                    let q1 = AvxStoreF::mul_by_complex(
+                    let q1 = AvxStoreF::mul_by_split(
                         rows[i * 4 + 1],
                         self.twiddles[(i - 1) * 4 + 4 + 12 * k],
                     );
-                    let q2 = AvxStoreF::mul_by_complex(
+                    let q2 = AvxStoreF::mul_by_split(
                         rows[i * 4 + 2],
                         self.twiddles[(i - 1) * 4 + 5 + 12 * k],
                     );
-                    let q3 = AvxStoreF::mul_by_complex(
+                    let q3 = AvxStoreF::mul_by_split(
                         rows[i * 4 + 3],
                         self.twiddles[(i - 1) * 4 + 6 + 12 * k],
                     );
@@ -163,7 +169,7 @@ impl AvxButterfly169f {
 
                 {
                     let i = 3;
-                    let q0 = AvxStoreF::mul_by_complex(
+                    let q0 = AvxStoreF::mul_by_split(
                         rows[i * 4],
                         self.twiddles[(i - 1) * 4 + 3 + 12 * k],
                     );

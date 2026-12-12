@@ -27,6 +27,7 @@
  * // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 use crate::neon::butterflies::NeonButterfly;
+use crate::util::inline_array;
 use crate::{FftDirection, FftExecutor, ZaftError};
 use num_complex::Complex;
 use std::arch::aarch64::*;
@@ -195,7 +196,7 @@ macro_rules! gen_bf18f {
             pub(crate) fn new(fft_direction: FftDirection) -> Self {
                 Self {
                     direction: fft_direction,
-                    twiddles: gen_butterfly_twiddles_f32(9, 2, fft_direction, 18),
+                    twiddles: inline_array(gen_butterfly_twiddles_f32(9, 2, fft_direction, 18)),
                     bf2: $internal_bf2::new(fft_direction),
                     bf9: $internal_bf9::new(fft_direction),
                 }

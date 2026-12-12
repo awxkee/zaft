@@ -27,7 +27,10 @@
  * // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 use crate::neon::butterflies::shared::{boring_neon_butterfly, gen_butterfly_twiddles_f32};
+#[cfg(feature = "fcma")]
+use crate::neon::mixed::FcmaTwiddleF;
 use crate::neon::mixed::NeonStoreF;
+use crate::neon::mixed::SplitTwiddleF;
 use crate::neon::transpose::transpose_2x2;
 use crate::store::BidirectionalStore;
 use crate::{FftDirection, FftExecutor, ZaftError};
@@ -35,19 +38,26 @@ use num_complex::Complex;
 use std::mem::MaybeUninit;
 
 macro_rules! gen_bf512f {
-    ($name: ident, $features: literal, $internal_bf32: ident, $mul: ident) => {
+    ($name: ident, $features: literal, $internal_bf32: ident, $mul: ident, $twiddle: ident) => {
         use crate::neon::mixed::$internal_bf32;
         pub(crate) struct $name {
             direction: FftDirection,
             bf32: $internal_bf32,
-            twiddles: Box<[NeonStoreF; 240]>,
+            twiddles: Vec<NeonStoreF>,
         }
 
         impl $name {
             pub(crate) fn new(fft_direction: FftDirection) -> Self {
                 Self {
                     direction: fft_direction,
-                    twiddles: Box::new(gen_butterfly_twiddles_f32(32, 16, fft_direction, 512)),
+                    twiddles: {
+                        let plain = gen_butterfly_twiddles_f32(32, 16, fft_direction, 512);
+                        let mut split = Vec::with_capacity(plain.len() * $twiddle::PER_ROW);
+                        for pair in plain {
+                            $twiddle::push_store(pair, &mut split);
+                        }
+                        split
+                    },
                     bf32: $internal_bf32::new(fft_direction),
                 }
             }
@@ -70,19 +80,21 @@ macro_rules! gen_bf512f {
 
                         rows = self.bf32.bf16.exec(rows);
 
-                        let q1 = NeonStoreF::$mul(rows[1], self.twiddles[15 * k]);
+                        let q1 = $twiddle::mul(rows[1], &self.twiddles, 15 * k);
                         let t = transpose_2x2([rows[0], q1]);
                         t[0].write_uninit(scratch.get_unchecked_mut(k * 2 * 16..));
                         t[1].write_uninit(scratch.get_unchecked_mut((k * 2 + 1) * 16..));
 
                         for i in 1..8 {
-                            let q0 = NeonStoreF::$mul(
+                            let q0 = $twiddle::mul(
                                 rows[i * 2],
-                                self.twiddles[(i - 1) * 2 + 1 + 15 * k],
+                                &self.twiddles,
+                                (i - 1) * 2 + 1 + 15 * k,
                             );
-                            let q1 = NeonStoreF::$mul(
+                            let q1 = $twiddle::mul(
                                 rows[i * 2 + 1],
-                                self.twiddles[(i - 1) * 2 + 2 + 15 * k],
+                                &self.twiddles,
+                                (i - 1) * 2 + 2 + 15 * k,
                             );
                             let t = transpose_2x2([q0, q1]);
                             t[0].write_uninit(scratch.get_unchecked_mut(k * 2 * 16 + i * 2..));
@@ -113,14 +125,16 @@ gen_bf512f!(
     NeonButterfly512f,
     "neon",
     ColumnButterfly32f,
-    mul_by_complex
+    mul_by_complex,
+    SplitTwiddleF
 );
 #[cfg(feature = "fcma")]
 gen_bf512f!(
     NeonFcmaButterfly512f,
     "fcma",
     ColumnFcmaButterfly32f,
-    fcmul_fcma
+    fcmul_fcma,
+    FcmaTwiddleF
 );
 
 #[cfg(test)]

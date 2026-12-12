@@ -27,11 +27,13 @@
  * // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 #![allow(clippy::needless_range_loop)]
+use crate::neon::butterflies::shared::gen_butterfly_row_twiddles_f64;
 use crate::neon::butterflies::shared::{boring_neon_butterfly, gen_butterfly_twiddles_f32};
 use crate::neon::mixed::{NeonStoreD, NeonStoreF};
 use crate::neon::transpose::transpose_2x5;
 use crate::store::BidirectionalStore;
-use crate::util::compute_twiddle;
+use crate::util::heap_array;
+use crate::util::inline_array;
 use crate::{FftDirection, FftExecutor, ZaftError};
 use num_complex::Complex;
 
@@ -46,19 +48,9 @@ macro_rules! gen_bf25d {
 
         impl $name {
             pub(crate) fn new(fft_direction: FftDirection) -> Self {
-                let mut twiddles = [NeonStoreD::default(); 20];
-                for (x, row) in twiddles.as_chunks_mut::<5>().0.iter_mut().enumerate() {
-                    for (y, dst) in row.iter_mut().enumerate() {
-                        *dst = NeonStoreD::from_complex(&compute_twiddle(
-                            (x + 1) * y,
-                            25,
-                            fft_direction,
-                        ));
-                    }
-                }
                 Self {
                     direction: fft_direction,
-                    twiddles: Box::new(twiddles),
+                    twiddles: heap_array(gen_butterfly_row_twiddles_f64(4, 5, fft_direction, 25)),
                     bf5: $internal_bf::new(fft_direction),
                 }
             }
@@ -186,7 +178,7 @@ macro_rules! gen_bf25f {
             pub(crate) fn new(fft_direction: FftDirection) -> Self {
                 Self {
                     direction: fft_direction,
-                    twiddles: gen_butterfly_twiddles_f32(5, 5, fft_direction, 25),
+                    twiddles: inline_array(gen_butterfly_twiddles_f32(5, 5, fft_direction, 25)),
                     bf5: $internal_bf::new(fft_direction),
                 }
             }

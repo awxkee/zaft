@@ -108,6 +108,39 @@ where
     })
 }
 
+/// Moves a vector into a heap array of exactly `N` elements. The elements
+/// never pass through the stack, however large `N` is.
+#[allow(unused)]
+pub(crate) fn heap_array<T, const N: usize>(values: Vec<T>) -> Box<[T; N]> {
+    match values.into_boxed_slice().try_into() {
+        Ok(array) => array,
+        Err(values) => panic!("expected {N} elements, got {}", values.len()),
+    }
+}
+
+/// Moves a vector into an inline array of exactly `N` elements; for the
+/// small tables that live inside their owner.
+#[allow(unused)]
+pub(crate) fn inline_array<T, const N: usize>(values: Vec<T>) -> [T; N] {
+    match values.try_into() {
+        Ok(array) => array,
+        Err(values) => panic!("expected {N} elements, got {}", values.len()),
+    }
+}
+
+/// Positions of the twiddle vectors of a `rows` x `cols` butterfly, in table
+/// order: `(index of the first complex in the vector, column)`. The twiddle
+/// of the complex at `index` in column `y` is `compute_twiddle(y * index, ..)`.
+#[allow(unused)]
+pub(crate) fn butterfly_twiddle_grid(
+    rows: usize,
+    cols: usize,
+    complex_per_vector: usize,
+) -> impl Iterator<Item = (usize, usize)> {
+    (0..rows.div_ceil(complex_per_vector))
+        .flat_map(move |x| (1..cols).map(move |y| (x * complex_per_vector, y)))
+}
+
 pub(crate) fn compute_twiddle<T: Float + FftTrigonometry + 'static>(
     index: usize,
     fft_len: usize,
@@ -140,19 +173,6 @@ pub(crate) fn is_power_of_five(n: u64) -> bool {
     }
     n == 1
 }
-
-// pub(crate) fn permute_inplace<T: Copy + Clone>(table: &mut [T], lut: &[usize]) {
-//     for (i, &j) in lut.iter().enumerate() {
-//         if i < j {
-//             unsafe {
-//                 let z0 = *table.get_unchecked_mut(i);
-//                 let t0 = *table.get_unchecked_mut(j);
-//                 *table.get_unchecked_mut(i) = t0;
-//                 *table.get_unchecked_mut(j) = z0;
-//             }
-//         }
-//     }
-// }
 
 pub(crate) fn is_power_of_six(n: u64) -> bool {
     let mut n = n;
@@ -219,39 +239,6 @@ pub(crate) fn is_power_of_thirteen(n: u64) -> bool {
     }
     n == 1
 }
-
-// pub(crate) fn radixn_floating_twiddles<
-//     T: Default + Float + FftTrigonometry + 'static + MulAdd<T, Output = T>,
-//     const N: usize,
-// >(
-//     size: usize,
-//     fft_direction: FftDirection,
-// ) -> Result<Vec<Complex<T>>, ZaftError>
-// where
-//     usize: AsPrimitive<T>,
-//     f64: AsPrimitive<T>,
-// {
-//     let mut len = N;
-//     let mut twiddles = Vec::new(); // total twiddles = N-1 for radix-7
-//     twiddles
-//         .try_reserve_exact(size - 1)
-//         .map_err(|_| ZaftError::OutOfMemory(size - 1))?;
-//
-//     while len <= size {
-//         let columns = len / N;
-//
-//         for k in 0..columns {
-//             for i in 1..N {
-//                 let w = compute_twiddle::<T>(k * i, len, fft_direction);
-//                 twiddles.push(w);
-//             }
-//         }
-//
-//         len *= N;
-//     }
-//
-//     Ok(twiddles)
-// }
 
 pub(crate) fn radixn_floating_twiddles_from_base<
     T: Default + Float + FftTrigonometry + 'static + MulAdd<T, Output = T>,

@@ -67,7 +67,7 @@ pub(crate) use c2r_odd::{C2RFftOddInterceptor, C2ROddExpander, C2ROddExpanderFac
     all(target_arch = "aarch64", feature = "neon"),
     all(target_arch = "x86_64", feature = "avx")
 ))]
-pub(crate) use fused_even_r2c::FusedEvenR2cPlan;
+pub(crate) use fused_even_r2c::{FusedEvenR2cPlan, zero_copy_is_safe};
 use num_complex::Complex;
 use num_traits::AsPrimitive;
 pub(crate) use r2c_factory::R2CAlgorithmFactory;
@@ -75,7 +75,6 @@ pub(crate) use r2c_factory::R2CAlgorithmFactory;
 pub(crate) use r2c_twiddles::{C2RTwiddlesHandler, R2CTwiddlesFactory, R2CTwiddlesHandler};
 pub(crate) use real_to_complex::R2CFftEvenInterceptor;
 pub use real_to_complex::R2CFftExecutor;
-#[cfg(target_arch = "wasm32")]
 pub(crate) use real_to_complex::R2CFftOddInterceptor;
 use std::marker::PhantomData;
 pub(crate) use strategy_c2r::strategy_c2r;
@@ -171,11 +170,11 @@ impl<T: Copy + 'static> C2RFftExecutor<T> for OneSizedRealFft<T> {
         self.execute(input, output)
     }
 
-    fn complex_length(&self) -> usize {
+    fn real_length(&self) -> usize {
         1
     }
 
-    fn real_length(&self) -> usize {
+    fn complex_length(&self) -> usize {
         1
     }
 

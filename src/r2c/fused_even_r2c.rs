@@ -29,28 +29,59 @@
 use super::real_to_complex::{even_r2c_twiddles, pack_real_input};
 use crate::err::try_vec;
 use crate::util::validate_scratch;
-use crate::{FftExecutor, R2CFftExecutor, ZaftError};
+use crate::{FftExecutor, FftSample, R2CFftExecutor, ZaftError};
 use num_complex::Complex;
-use num_traits::Zero;
+use num_traits::{AsPrimitive, Zero};
 
-pub(crate) trait FusedEvenR2cPlan: FftExecutor<f64> + Send + Sync {
+pub(crate) trait FusedEvenR2cPlan<T>: FftExecutor<T> + Send + Sync {
     /// Transform a single packed block in `output[..self.length()]`.
     /// The extra output slot holds Nyquist, and scratch has `scratch_length()` slots.
     fn execute_even_r2c(
         &self,
-        output: &mut [Complex<f64>],
-        scratch: &mut [Complex<f64>],
-        twiddles: &[Complex<f64>],
+        output: &mut [Complex<T>],
+        scratch: &mut [Complex<T>],
+        twiddles: &[Complex<T>],
     ) -> Result<(), ZaftError>;
+
+    /// Transform a single real block of `2 * self.length()` samples.
+    /// Plans may override this to read the real pairs without packing them.
+    fn execute_even_r2c_real(
+        &self,
+        input: &[T],
+        output: &mut [Complex<T>],
+        scratch: &mut [Complex<T>],
+        twiddles: &[Complex<T>],
+    ) -> Result<(), ZaftError>
+    where
+        T: Copy,
+    {
+        pack_real_input(input, &mut output[..self.length()]);
+        self.execute_even_r2c(output, scratch, twiddles)
+    }
 }
 
-pub(super) struct FusedEvenR2c<P> {
+/// Whether the first column pass may read the real input in place of a packed
+/// copy. The out-of-place pass stores to `output` while loading `input`; when
+/// the two sit at nearly the same offset within a 4 KiB page the loads wait on
+/// unrelated stores, which measured up to twice slower on AVX2 and NEON.
+/// Buffers from large allocations usually do share a page offset. Walking the
+/// columns in reverse was tried and does not help when the offsets coincide.
+#[inline]
+pub(crate) fn zero_copy_is_safe<T>(input: &[T], output: &[Complex<T>]) -> bool {
+    let distance = (output.as_ptr() as usize).wrapping_sub(input.as_ptr() as usize) % 4096;
+    (768..=3328).contains(&distance)
+}
+
+pub(super) struct FusedEvenR2c<T, P> {
     child: P,
     length: usize,
-    twiddles: Vec<Complex<f64>>,
+    twiddles: Vec<Complex<T>>,
 }
 
-impl<P: FusedEvenR2cPlan> FusedEvenR2c<P> {
+impl<T: FftSample, P: FusedEvenR2cPlan<T>> FusedEvenR2c<T, P>
+where
+    f64: AsPrimitive<T>,
+{
     pub(super) fn new(child: P) -> Result<Self, ZaftError> {
         let length = child.length().checked_mul(2).ok_or(ZaftError::Overflow)?;
         Ok(Self {
@@ -61,8 +92,11 @@ impl<P: FusedEvenR2cPlan> FusedEvenR2c<P> {
     }
 }
 
-impl<P: FusedEvenR2cPlan> R2CFftExecutor<f64> for FusedEvenR2c<P> {
-    fn execute(&self, input: &[f64], output: &mut [Complex<f64>]) -> Result<(), ZaftError> {
+impl<T: FftSample, P: FusedEvenR2cPlan<T>> R2CFftExecutor<T> for FusedEvenR2c<T, P>
+where
+    f64: AsPrimitive<T>,
+{
+    fn execute(&self, input: &[T], output: &mut [Complex<T>]) -> Result<(), ZaftError> {
         crate::util::validate_oof_block_sizes(
             input.len(),
             self.real_length(),
@@ -75,9 +109,9 @@ impl<P: FusedEvenR2cPlan> R2CFftExecutor<f64> for FusedEvenR2c<P> {
 
     fn execute_with_scratch(
         &self,
-        input: &[f64],
-        output: &mut [Complex<f64>],
-        scratch: &mut [Complex<f64>],
+        input: &[T],
+        output: &mut [Complex<T>],
+        scratch: &mut [Complex<T>],
     ) -> Result<(), ZaftError> {
         crate::util::validate_oof_block_sizes(
             input.len(),
@@ -90,9 +124,8 @@ impl<P: FusedEvenR2cPlan> R2CFftExecutor<f64> for FusedEvenR2c<P> {
             .chunks_exact(self.real_length())
             .zip(output.chunks_exact_mut(self.complex_length()))
         {
-            pack_real_input(input, &mut output[..self.length / 2]);
             self.child
-                .execute_even_r2c(output, scratch, &self.twiddles)?;
+                .execute_even_r2c_real(input, output, scratch, &self.twiddles)?;
         }
         Ok(())
     }
@@ -172,5 +205,76 @@ mod tests {
                 )
                 .is_err()
         );
+    }
+
+    #[cfg(any(
+        all(target_arch = "aarch64", feature = "neon"),
+        all(target_arch = "x86_64", feature = "avx")
+    ))]
+    #[test]
+    fn fused_even_r2c_f32_matches_staged_batch() {
+        use crate::r2c::r2c_factory_f::fused_even_r2c_radix_f32;
+        for length in [8192, 16_384, 32_768, 65_536] {
+            if fused_even_r2c_radix_f32(length).is_none() {
+                continue;
+            }
+            let baseline = R2CFftEvenInterceptor::<f32>::plan(length).unwrap();
+            let fused = Zaft::make_r2c_fft_f32(length).unwrap();
+            let required = fused.complex_scratch_length();
+            assert_eq!(required, baseline.complex_scratch_length());
+
+            let samples: Vec<_> = (0..2 * length + 2)
+                .map(|i| match i % 19 {
+                    0 => -0.0,
+                    1 => f32::from_bits(1),
+                    _ => (i % 97) as f32 / 97.0 - 0.5,
+                })
+                .collect();
+            let input = &samples[1..=2 * length];
+            let output_len = 2 * fused.complex_length();
+            let guard = Complex::new(1234.0, -789.0);
+            let mut expected = vec![guard; output_len + 2];
+            let mut actual = expected.clone();
+            let mut scratch = vec![guard; required + 2];
+
+            baseline
+                .execute_with_scratch(
+                    input,
+                    &mut expected[1..=output_len],
+                    &mut scratch[1..=required],
+                )
+                .unwrap();
+            fused
+                .execute_with_scratch(
+                    input,
+                    &mut actual[1..=output_len],
+                    &mut scratch[1..=required],
+                )
+                .unwrap();
+            for (k, (a, b)) in actual.iter().zip(&expected).enumerate() {
+                // NEON is bit-identical. The staged AVX tail mixes fused and
+                // separate multiply-add, so allow a rounding difference there.
+                let scale = if cfg!(target_arch = "aarch64") {
+                    0.0
+                } else {
+                    1e-5
+                };
+                let close = |a: f32, b: f32| a == b || (a - b).abs() <= scale * b.abs().max(1.0);
+                assert!(
+                    close(a.re, b.re) && close(a.im, b.im),
+                    "length={length} k={k} {a} {b}"
+                );
+            }
+            assert_eq!((scratch[0], scratch[required + 1]), (guard, guard));
+            assert!(
+                fused
+                    .execute_with_scratch(
+                        input,
+                        &mut actual[1..=output_len],
+                        &mut scratch[..required - 1]
+                    )
+                    .is_err()
+            );
+        }
     }
 }

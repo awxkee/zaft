@@ -134,16 +134,16 @@ pub(crate) fn _m128s_storeh_f32x2(a: *mut Complex<f32>, b: __m128) {
 #[inline(always)]
 pub(crate) fn _mm256_fcmul_ps(a: __m256, b: __m256) -> __m256 {
     unsafe {
-        // Extract real and imag parts from a
-        let ar = _mm256_moveldup_ps(a); // duplicate even lanes (re parts)
-        let ai = _mm256_movehdup_ps(a); // duplicate odd lanes (im parts)
-
-        // Swap real/imag of b for cross terms
-        let bswap = _mm256_shuffle_ps::<0b10110001>(b, b); // [im, re, im, re, ...]
+        // Only `a` is shuffled across the multiply: when `b` is a constant twiddle
+        // its two duplicated halves are hoisted out of the loop, which leaves one
+        // shuffle per product instead of two.
+        let a_swap = _mm256_permute_ps::<0b10110001>(a); // [im, re, im, re, ...]
+        let br = _mm256_moveldup_ps(b); // duplicate even lanes (re parts)
+        let bi = _mm256_movehdup_ps(b); // duplicate odd lanes (im parts)
 
         // re = ar*br - ai*bi
-        // im = ar*bi + ai*br
-        _mm256_fmaddsub_ps(ar, b, _mm256_mul_ps(ai, bswap))
+        // im = ai*br + ar*bi
+        _mm256_fmaddsub_ps(a, br, _mm256_mul_ps(a_swap, bi))
     }
 }
 

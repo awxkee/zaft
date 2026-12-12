@@ -70,15 +70,16 @@ pub(crate) use butterflies::{
 pub(crate) use c2r::C2RAvxTwiddles;
 pub(crate) use c2r_expand::AvxC2RExpander;
 pub(crate) use mixed::{
-    Avx512vlMixedRadix8d, AvxC2RMixedRadix3d, AvxC2RMixedRadix5d, AvxC2RMixedRadix7d,
-    AvxC2RMixedRadix9d, AvxC2RMixedRadix11d, AvxMixedRadix2d, AvxMixedRadix3d, AvxMixedRadix4d,
-    AvxMixedRadix5d, AvxMixedRadix6d, AvxMixedRadix7d, AvxMixedRadix8d, AvxMixedRadix9d,
-    AvxMixedRadix10d, AvxMixedRadix11d, AvxMixedRadix12d, AvxMixedRadix13d,
+    Avx512vlMixedRadix8d, Avx512vlMixedRadix16d, AvxC2RMixedRadix3d, AvxC2RMixedRadix5d,
+    AvxC2RMixedRadix7d, AvxC2RMixedRadix9d, AvxC2RMixedRadix11d, AvxMixedRadix2d, AvxMixedRadix3d,
+    AvxMixedRadix4d, AvxMixedRadix5d, AvxMixedRadix6d, AvxMixedRadix7d, AvxMixedRadix8d,
+    AvxMixedRadix9d, AvxMixedRadix10d, AvxMixedRadix11d, AvxMixedRadix12d, AvxMixedRadix13d,
 };
 pub(crate) use mixed::{
-    Avx512vlMixedRadix8f, Avx512vlMixedRadix12f, AvxMixedRadix2f, AvxMixedRadix3f, AvxMixedRadix4f,
-    AvxMixedRadix5f, AvxMixedRadix6f, AvxMixedRadix7f, AvxMixedRadix8f, AvxMixedRadix9f,
-    AvxMixedRadix10f, AvxMixedRadix11f, AvxMixedRadix12f, AvxMixedRadix13f,
+    Avx512vlMixedRadix8f, Avx512vlMixedRadix12f, Avx512vlMixedRadix16f, AvxMixedRadix2f,
+    AvxMixedRadix3f, AvxMixedRadix4f, AvxMixedRadix5f, AvxMixedRadix6f, AvxMixedRadix7f,
+    AvxMixedRadix8f, AvxMixedRadix9f, AvxMixedRadix10f, AvxMixedRadix11f, AvxMixedRadix12f,
+    AvxMixedRadix13f,
 };
 pub(crate) use mixed::{
     AvxC2RMixedRadix3f, AvxC2RMixedRadix5f, AvxC2RMixedRadix7f, AvxC2RMixedRadix9f,

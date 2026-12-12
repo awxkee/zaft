@@ -31,6 +31,7 @@ use crate::avx::butterflies::shared::{
 };
 use crate::avx::mixed::{AvxStoreF, ColumnButterfly32f};
 use crate::store::BidirectionalStore;
+use crate::util::heap_array;
 use crate::{FftDirection, FftExecutor, ZaftError};
 use num_complex::Complex;
 use std::mem::MaybeUninit;
@@ -40,7 +41,7 @@ macro_rules! define_bf1024f {
         pub(crate) struct $bf_name {
             direction: FftDirection,
             bf32: ColumnButterfly32f,
-            twiddles: Box<[AvxStoreF; 249]>,
+            twiddles: Box<[[AvxStoreF; 2]; 248]>,
         }
 
         impl $bf_name {
@@ -52,7 +53,12 @@ macro_rules! define_bf1024f {
             fn new_init(fft_direction: FftDirection) -> Self {
                 Self {
                     direction: fft_direction,
-                    twiddles: Box::new(gen_butterfly_twiddles_f32(32, 32, fft_direction, 1024)),
+                    twiddles: heap_array(
+                        gen_butterfly_twiddles_f32(32, 32, fft_direction, 1024)
+                            .iter()
+                            .map(|x| x.split())
+                            .collect(),
+                    ),
                     bf32: ColumnButterfly32f::new(fft_direction),
                 }
             }
