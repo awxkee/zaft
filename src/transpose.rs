@@ -80,7 +80,7 @@ impl TransposeFactory<f32> for f32 {
         _height: usize,
     ) -> Box<dyn TransposeExecutor<f32> + Send + Sync> {
         #[cfg(all(target_arch = "aarch64", feature = "neon"))]
-        {
+        if !neon_prefers_column_kernel::<f32>(_width, _height, 20) {
             if _width.is_multiple_of(7) && _height.is_multiple_of(7) {
                 use crate::neon::NeonTranspose7x7F32;
                 return Box::new(NeonTranspose7x7F32::default());
@@ -121,6 +121,9 @@ impl TransposeFactory<f32> for f32 {
                 use crate::neon::NeonTranspose9x2F32;
                 return Box::new(NeonTranspose9x2F32::default());
             }
+        }
+        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
+        {
             // generic N height multiplies
             if _height.is_multiple_of(20) {
                 use crate::neon::NeonTransposeNx20F32;
@@ -499,7 +502,7 @@ impl TransposeFactory<f64> for f64 {
             }
         }
         #[cfg(all(target_arch = "aarch64", feature = "neon"))]
-        {
+        if !neon_prefers_column_kernel::<f64>(_width, _height, 19) {
             if _width.is_multiple_of(4) && _height.is_multiple_of(4) {
                 use crate::neon::NeonTranspose4x4F64;
                 return Box::new(NeonTranspose4x4F64::default());
@@ -512,6 +515,9 @@ impl TransposeFactory<f64> for f64 {
                 use crate::neon::NeonTranspose4x3F64;
                 return Box::new(NeonTranspose4x3F64::default());
             }
+        }
+        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
+        {
             // generic N height multiplies
             if _height.is_multiple_of(19) {
                 use crate::neon::NeonTransposeNx19F64;
@@ -767,6 +773,50 @@ impl<T: Copy + Zero> TransposeExecutorRealInv<T> for TransposeTiny<T> {
 }
 
 #[allow(dead_code)]
+/// Whether a `width` x `height` transpose should use the column kernel that
+/// takes all `height` rows at once instead of a smaller block kernel.
+///
+/// A block kernel shorter than the matrix goes over the output once per block
+/// of rows; the column kernel writes every output row once, front to back.
+/// That is faster wherever such a kernel exists (`height <= tallest`), with
+/// one exception: on Apple cores, rows a multiple of 4 KiB apart land in the
+/// same cache set, and reading more than a few of them at once evicts them.
+#[cfg(all(target_arch = "aarch64", feature = "neon"))]
+fn neon_prefers_column_kernel<T>(width: usize, height: usize, tallest: usize) -> bool {
+    if height > tallest {
+        return false;
+    }
+    let row_bytes = width * size_of::<Complex<T>>();
+    let rows_alias = cfg!(target_vendor = "apple") && height > 4 && row_bytes.is_multiple_of(4096);
+    !rows_alias
+}
+
+/// Copies the columns a block kernel could not cover, one element at a time.
+///
+/// Kept out of line: inlined into the block loop it makes the optimiser carry
+/// its pointers through every block, which costs more than the kernel's own
+/// arithmetic for the small blocks.
+#[cold]
+#[inline(never)]
+#[allow(unused)]
+pub(crate) fn transpose_leftover_columns<V: Copy>(
+    input: &[Complex<V>],
+    input_stride: usize,
+    output: &mut [Complex<V>],
+    output_stride: usize,
+    columns: std::ops::Range<usize>,
+    rows: std::ops::Range<usize>,
+) {
+    for x in columns {
+        for y in rows.clone() {
+            unsafe {
+                let val = *input.get_unchecked(x + input_stride * y);
+                *output.get_unchecked_mut(y + output_stride * x) = val;
+            }
+        }
+    }
+}
+
 pub(crate) trait TransposeBlock<V> {
     unsafe fn transpose_block(
         &self,
