@@ -27,7 +27,7 @@
  * // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 use crate::avx::mixed::{AvxStoreD, AvxStoreF};
-use crate::transpose::TransposeExecutor;
+use crate::transpose::{TransposeExecutor, transpose_leftover_columns};
 use num_complex::Complex;
 
 // assumes that execution block is exactly divisible by executor
@@ -67,14 +67,15 @@ fn transpose_fixed_block_executor2d<
                 x += X_BLOCK_SIZE;
             }
 
-            while x < width {
-                let mut dy = y;
-                while dy < height {
-                    let val = *input.get_unchecked(x + input_stride * dy);
-                    *output.get_unchecked_mut(dy + output_stride * x) = val;
-                    dy += 1;
-                }
-                x += 1;
+            if x < width {
+                transpose_leftover_columns(
+                    input,
+                    input_stride,
+                    output,
+                    output_stride,
+                    x..width,
+                    y..height,
+                );
             }
 
             y += Y_BLOCK_SIZE;
