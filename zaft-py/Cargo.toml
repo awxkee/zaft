@@ -1,6 +1,6 @@
 [package]
 name = "zaft-py"
-version = "0.3.20"
+version = "0.3.21"
 edition = "2024"
 description = "Fast fourier transform"
 readme = "README.md"
@@ -15,8 +15,8 @@ rust-version = "1.89.0"
 
 [dependencies]
 zaft = { path = "../" }
-pyo3 = { version = "0.28.2", features = ["extension-module"] }
-numpy = "0.28.0"
+pyo3 = { version = "0.30.1", features = ["extension-module"] }
+numpy = "0.30.0"
 num-complex = "0.4.6"
 
 [features]
