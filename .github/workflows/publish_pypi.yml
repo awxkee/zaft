@@ -33,6 +33,8 @@ jobs:
             target: x86
             toolchain: stable
             features: avx
+            # rust-numpy supports free-threaded Python on 32-bit from 3.15 on, so 3.14t is left out.
+            interpreters: --interpreter 3.9 3.10 3.11 3.12 3.13 3.14 3.15 3.15t pypy3.11
           - runner: ubuntu-22.04
             target: aarch64
             toolchain: nightly
@@ -41,6 +43,7 @@ jobs:
             target: armv7
             toolchain: stable
             features: ""
+            interpreters: --interpreter 3.9 3.10 3.11 3.12 3.13 3.14 3.15 3.15t pypy3.11 pypy3.12
           - runner: ubuntu-22.04
             target: s390x
             toolchain: stable
@@ -59,7 +62,7 @@ jobs:
         with:
           rust-toolchain: ${{ matrix.platform.toolchain }}
           target: ${{ matrix.platform.target }}
-          args: --release --out dist --find-interpreter ${{ matrix.platform.features != '' && format('--features {0}', matrix.platform.features) || '' }}
+          args: --release --out dist ${{ matrix.platform.interpreters || '--find-interpreter' }} ${{ matrix.platform.features != '' && format('--features {0}', matrix.platform.features) || '' }}
           sccache: ${{ !startsWith(github.ref, 'refs/tags/') }}
           manylinux: auto
           working-directory: ./zaft-py
@@ -79,10 +82,13 @@ jobs:
             target: x86_64
           - runner: ubuntu-22.04
             target: x86
+            # rust-numpy supports free-threaded Python on 32-bit from 3.15 on, so 3.14t is left out.
+            interpreters: --interpreter 3.9 3.10 3.11 3.12 3.13 3.14 3.15 3.15t pypy3.11 pypy3.12
           - runner: ubuntu-22.04
             target: aarch64
           - runner: ubuntu-22.04
             target: armv7
+            interpreters: --interpreter 3.9 3.10 3.11 3.12 3.13 3.14 3.15 3.15t pypy3.11 pypy3.12
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -92,7 +98,7 @@ jobs:
         uses: PyO3/maturin-action@v1
         with:
           target: ${{ matrix.platform.target }}
-          args: --release --out dist --find-interpreter
+          args: --release --out dist ${{ matrix.platform.interpreters || '--find-interpreter' }}
           sccache: ${{ !startsWith(github.ref, 'refs/tags/') }}
           manylinux: musllinux_1_2
           working-directory: ./zaft-py
