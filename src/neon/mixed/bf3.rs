@@ -26,7 +26,7 @@
  * // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
-use crate::neon::mixed::neon_store::{NeonStoreD, NeonStoreF, NeonStoreFh};
+use crate::neon::mixed::neon_store::{NeonStoreD, NeonStoreF};
 use crate::util::compute_twiddle;
 use crate::{FftDirection, FftSample};
 use num_traits::MulAdd;
@@ -157,28 +157,6 @@ impl ColumnButterfly3f {
             ]
         }
     }
-
-    #[inline]
-    pub(crate) fn exech(&self, store: [NeonStoreFh; 3]) -> [NeonStoreFh; 3] {
-        unsafe {
-            let xp = vadd_f32(store[1].v, store[2].v);
-            let xn = vsub_f32(store[1].v, store[2].v);
-            let sum = vadd_f32(store[0].v, xp);
-
-            let w_1 = vfma_f32(store[0].v, vget_low_f32(self.tw_re), xp);
-
-            let xn_rot = vext_f32::<1>(xn, xn);
-
-            let y0 = sum;
-            let y1 = vfma_f32(w_1, vget_low_f32(self.tw_im), xn_rot);
-            let y2 = vfms_f32(w_1, vget_low_f32(self.tw_im), xn_rot);
-            [
-                NeonStoreFh::raw(y0),
-                NeonStoreFh::raw(y1),
-                NeonStoreFh::raw(y2),
-            ]
-        }
-    }
 }
 
 #[cfg(feature = "fcma")]
@@ -214,25 +192,6 @@ impl ColumnFcmaButterfly3f {
             NeonStoreF::raw(y0),
             NeonStoreF::raw(y1),
             NeonStoreF::raw(y2),
-        ]
-    }
-
-    #[inline]
-    #[target_feature(enable = "fcma")]
-    pub(crate) fn exech(&self, store: [NeonStoreFh; 3]) -> [NeonStoreFh; 3] {
-        let xp = vadd_f32(store[1].v, store[2].v);
-        let xn = vsub_f32(store[1].v, store[2].v);
-        let sum = vadd_f32(store[0].v, xp);
-
-        let w_1 = vfma_f32(store[0].v, vget_low_f32(self.tw_re), xp);
-
-        let y0 = sum;
-        let y1 = vcmla_rot90_f32(w_1, vget_low_f32(self.tw_im), xn);
-        let y2 = vcmla_rot270_f32(w_1, vget_low_f32(self.tw_im), xn);
-        [
-            NeonStoreFh::raw(y0),
-            NeonStoreFh::raw(y1),
-            NeonStoreFh::raw(y2),
         ]
     }
 }

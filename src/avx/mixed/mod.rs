@@ -30,8 +30,6 @@ mod avx_stored;
 mod avx_storef;
 mod butterflies;
 mod mixed_radix;
-mod mixed_radix_c2r_d;
-mod mixed_radix_c2r_f;
 mod mixed_radix_r2c;
 
 pub(super) use avx_stored::{AvxMaskD, AvxStoreD};
@@ -55,14 +53,6 @@ pub(crate) use mixed_radix::{
     AvxMixedRadix2d, AvxMixedRadix3d, AvxMixedRadix4d, AvxMixedRadix5d, AvxMixedRadix6d,
     AvxMixedRadix7d, AvxMixedRadix8d, AvxMixedRadix9d, AvxMixedRadix10d, AvxMixedRadix11d,
     AvxMixedRadix12d, AvxMixedRadix13d,
-};
-pub(crate) use mixed_radix_c2r_d::{
-    AvxC2RMixedRadix3d, AvxC2RMixedRadix5d, AvxC2RMixedRadix7d, AvxC2RMixedRadix9d,
-    AvxC2RMixedRadix11d,
-};
-pub(crate) use mixed_radix_c2r_f::{
-    AvxC2RMixedRadix3f, AvxC2RMixedRadix5f, AvxC2RMixedRadix7f, AvxC2RMixedRadix9f,
-    AvxC2RMixedRadix11f,
 };
 pub(crate) use mixed_radix_r2c::{
     AvxR2CMixedRadix3d, AvxR2CMixedRadix3f, AvxR2CMixedRadix5d, AvxR2CMixedRadix5f,

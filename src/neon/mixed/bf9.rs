@@ -26,7 +26,7 @@
  * // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
-use crate::neon::mixed::neon_store::{NeonStoreD, NeonStoreF, NeonStoreFh};
+use crate::neon::mixed::neon_store::{NeonStoreD, NeonStoreF};
 use crate::neon::mixed::{ColumnButterfly3d, ColumnButterfly3f};
 #[cfg(feature = "fcma")]
 use crate::neon::mixed::{ColumnFcmaButterfly3d, ColumnFcmaButterfly3f};
@@ -148,23 +148,6 @@ impl ColumnButterfly9f {
         let [y2, y5, y8] = self.bf3.exec([u6, u7, u8]);
         [y0, y1, y2, y3, y4, y5, y6, y7, y8]
     }
-
-    #[inline(always)]
-    pub(crate) fn exech(&self, store: [NeonStoreFh; 9]) -> [NeonStoreFh; 9] {
-        let [u0, u3, u6] = self.bf3.exech([store[0], store[3], store[6]]);
-        let [u1, mut u4, mut u7] = self.bf3.exech([store[1], store[4], store[7]]);
-        let [u2, mut u5, mut u8] = self.bf3.exech([store[2], store[5], store[8]]);
-
-        u4 = NeonStoreFh::mul_by_complex(u4, self.tw1.to_lo());
-        u7 = NeonStoreFh::mul_by_complex(u7, self.tw2.to_lo());
-        u5 = NeonStoreFh::mul_by_complex(u5, self.tw2.to_lo());
-        u8 = NeonStoreFh::mul_by_complex(u8, self.tw4.to_lo());
-
-        let [y0, y3, y6] = self.bf3.exech([u0, u1, u2]);
-        let [y1, y4, y7] = self.bf3.exech([u3, u4, u5]);
-        let [y2, y5, y8] = self.bf3.exech([u6, u7, u8]);
-        [y0, y1, y2, y3, y4, y5, y6, y7, y8]
-    }
 }
 
 #[cfg(feature = "fcma")]
@@ -204,24 +187,6 @@ impl ColumnFcmaButterfly9f {
         let [y0, y3, y6] = self.bf3.exec([u0, u1, u2]);
         let [y1, y4, y7] = self.bf3.exec([u3, u4, u5]);
         let [y2, y5, y8] = self.bf3.exec([u6, u7, u8]);
-        [y0, y1, y2, y3, y4, y5, y6, y7, y8]
-    }
-
-    #[inline]
-    #[target_feature(enable = "fcma")]
-    pub(crate) fn exech(&self, store: [NeonStoreFh; 9]) -> [NeonStoreFh; 9] {
-        let [u0, u3, u6] = self.bf3.exech([store[0], store[3], store[6]]);
-        let [u1, mut u4, mut u7] = self.bf3.exech([store[1], store[4], store[7]]);
-        let [u2, mut u5, mut u8] = self.bf3.exech([store[2], store[5], store[8]]);
-
-        u4 = NeonStoreFh::fcmul_fcma(u4, self.tw1.to_lo());
-        u7 = NeonStoreFh::fcmul_fcma(u7, self.tw2.to_lo());
-        u5 = NeonStoreFh::fcmul_fcma(u5, self.tw2.to_lo());
-        u8 = NeonStoreFh::fcmul_fcma(u8, self.tw4.to_lo());
-
-        let [y0, y3, y6] = self.bf3.exech([u0, u1, u2]);
-        let [y1, y4, y7] = self.bf3.exech([u3, u4, u5]);
-        let [y2, y5, y8] = self.bf3.exech([u6, u7, u8]);
         [y0, y1, y2, y3, y4, y5, y6, y7, y8]
     }
 }

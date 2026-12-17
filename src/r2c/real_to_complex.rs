@@ -181,15 +181,22 @@ where
     pub(crate) fn plan(length: usize) -> Result<Self, ZaftError> {
         let width = length / 2;
 
-        if Self::prefer_zero_copy(width)
+        let zero_copy = Self::prefer_zero_copy(width);
+        if zero_copy
             && let Some(intercept) = Zaft::preferred_butterfly(width, FftDirection::Forward)
         {
             return Self::install(length, intercept?, true);
         }
 
-        Self::install(length, Zaft::strategy(width, FftDirection::Forward)?, false)
+        Self::install(
+            length,
+            Zaft::strategy(width, FftDirection::Forward)?,
+            zero_copy,
+        )
     }
 
+    /// Whether the packed FFT should read the real input in place of a copy of
+    /// it made in the output.
     fn prefer_zero_copy(_width: usize) -> bool {
         #[cfg(all(target_arch = "x86_64", feature = "avx"))]
         {
@@ -204,7 +211,23 @@ where
             };
             crate::util::has_valid_avx() && !prefer_packing
         }
-        #[cfg(not(all(target_arch = "x86_64", feature = "avx")))]
+        #[cfg(all(target_arch = "aarch64", feature = "neon", target_vendor = "apple"))]
+        {
+            use std::any::TypeId;
+
+            // Reading the input directly took 6-20% longer for these child
+            // widths on an M3 with FCMA, and 3-18% less for most others.
+            let prefer_packing = if TypeId::of::<T>() == TypeId::of::<f32>() {
+                _width == 393216
+            } else {
+                matches!(_width, 8192 | 196608 | 393216)
+            };
+            !prefer_packing
+        }
+        #[cfg(not(any(
+            all(target_arch = "x86_64", feature = "avx"),
+            all(target_arch = "aarch64", feature = "neon", target_vendor = "apple")
+        )))]
         {
             cfg!(all(target_arch = "aarch64", feature = "neon"))
         }
@@ -381,10 +404,10 @@ mod tests {
         all(target_arch = "x86_64", feature = "avx")
     ))]
     #[test]
-    fn even_interceptor_uses_zero_copy_for_fixed_simd_children() {
+    fn even_interceptor_reads_simd_input_directly() {
         macro_rules! compare {
             ($ty:ty) => {
-                for length in [14, 256] {
+                for length in [14, 66, 256, 3000, 8192, 32768] {
                     let plan = R2CFftEvenInterceptor::<$ty>::plan(length).unwrap();
                     let child = Zaft::strategy(length / 2, FftDirection::Forward).unwrap();
                     let baseline = R2CFftEvenInterceptor::install(length, child, false).unwrap();
@@ -432,8 +455,6 @@ mod tests {
                         assert_eq!(old.to_bits(), new.to_bits());
                     }
                 }
-                let general = R2CFftEvenInterceptor::<$ty>::plan(66).unwrap();
-                assert!(!general.zero_copy);
             };
         }
         compare!(f32);
@@ -444,6 +465,9 @@ mod tests {
             assert!(!R2CFftEvenInterceptor::<f32>::plan(74).unwrap().zero_copy);
             assert!(!R2CFftEvenInterceptor::<f64>::plan(50).unwrap().zero_copy);
         }
+        #[cfg(target_vendor = "apple")]
+        #[cfg(target_arch = "aarch64")]
+        assert!(!R2CFftEvenInterceptor::<f64>::plan(16384).unwrap().zero_copy);
     }
 
     #[test]

@@ -33,17 +33,19 @@ mod c2r_factory;
 mod c2r_factory_d;
 mod c2r_factory_f;
 mod c2r_odd;
+#[cfg(not(target_arch = "wasm32"))]
+mod c2r_raders;
+#[cfg(any(
+    all(target_arch = "aarch64", feature = "neon"),
+    all(target_arch = "x86_64", feature = "avx")
+))]
+mod c2r_rows_first;
 mod c2r_twiddles;
 #[cfg(any(
     all(target_arch = "aarch64", feature = "neon"),
     all(target_arch = "x86_64", feature = "avx")
 ))]
 mod fused_even_r2c;
-#[cfg(any(
-    all(target_arch = "aarch64", feature = "neon"),
-    all(target_arch = "x86_64", feature = "avx")
-))]
-pub(crate) mod mixed_radix_c2r;
 mod mixed_radix_r2c;
 mod r2c_factory;
 mod r2c_factory_d;
@@ -60,7 +62,7 @@ mod strategy_r2c;
 use crate::ZaftError;
 pub(crate) use c2r::C2RFftEvenInterceptor;
 pub use c2r::C2RFftExecutor;
-pub(crate) use c2r_factory::{C2RAlgorithmFactory, C2rChild};
+pub(crate) use c2r_factory::C2RAlgorithmFactory;
 #[allow(unused_imports)]
 pub(crate) use c2r_odd::{C2RFftOddInterceptor, C2ROddExpander, C2ROddExpanderFactory};
 #[cfg(any(

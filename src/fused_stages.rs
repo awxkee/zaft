@@ -98,19 +98,74 @@ impl<T> Plan<T> {
     }
 }
 
-/// A power-of-two transform larger than this many bytes keeps its own
-/// transposition. Its output runs sit a power of two apart, and once the
-/// buffers outgrow the second-level cache the single pass measured slower
-/// than the nested ones.
+/// The longest power-of-two transform that gets the single transposition.
+/// Output runs of these sit a power of two apart, and once the buffers
+/// outgrow the second-level cache the single pass measured slower than the
+/// nested ones.
 #[cfg(target_arch = "x86_64")]
-const ALIASED_LIMIT: Option<usize> = Some(512 << 10);
+// Only some targets have a limit that depends on the element size.
+#[allow(clippy::extra_unused_type_parameters)]
+fn longest_power_of_two<T>() -> usize {
+    (512 << 10) / size_of::<Complex<T>>()
+}
+/// Measured with [`transpose_band`], without which the limit would be lower.
 #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
-const ALIASED_LIMIT: Option<usize> = Some(8 << 20);
+// Only some targets have a limit that depends on the element size.
+#[allow(clippy::extra_unused_type_parameters)]
+fn longest_power_of_two<T>() -> usize {
+    if size_of::<T>() == 4 {
+        1 << 20
+    } else {
+        1 << 22
+    }
+}
 #[cfg(not(any(
     target_arch = "x86_64",
     all(target_arch = "aarch64", target_vendor = "apple")
 )))]
-const ALIASED_LIMIT: Option<usize> = None;
+// Only some targets have a limit that depends on the element size.
+#[allow(clippy::extra_unused_type_parameters)]
+fn longest_power_of_two<T>() -> usize {
+    usize::MAX
+}
+
+/// How many codelet outputs the single transposition handles at a time.
+///
+/// Each step adds a few elements to every output row of the band. For long
+/// powers of two all those rows compete for the same cache sets, so with
+/// the whole codelet as one band a cache line is evicted and fetched again
+/// before it is full. A shift of the buffers does not help: the conflict is
+/// between rows of one buffer.
+fn transpose_band<T>(length: usize, leaf: usize) -> usize {
+    if !length.is_power_of_two() {
+        return leaf;
+    }
+    let single = size_of::<T>() == 4;
+    #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
+    let band = match single {
+        true if length >= 1 << 18 => 32,
+        false if length >= 1 << 19 => 8,
+        _ => leaf,
+    };
+    #[cfg(all(target_arch = "aarch64", not(target_vendor = "apple")))]
+    let band = if single && length >= 1 << 14 {
+        32
+    } else {
+        leaf
+    };
+    #[cfg(all(target_arch = "x86_64", feature = "avx"))]
+    let band = if single && length >= 1 << 14 && !crate::util::has_valid_avx512vl() {
+        32
+    } else {
+        leaf
+    };
+    #[cfg(not(any(target_arch = "aarch64", all(target_arch = "x86_64", feature = "avx"))))]
+    let band = {
+        let _ = single;
+        leaf
+    };
+    band.min(leaf)
+}
 
 pub(crate) struct FusedStages<T> {
     /// Outermost first; each runs on the rows of the one before it.
@@ -124,6 +179,8 @@ pub(crate) struct FusedStages<T> {
     /// the previous one ended.
     order: Vec<(u32, u32)>,
     transpose_executor: Box<dyn TransposeExecutor<T> + Send + Sync>,
+    /// See [`transpose_band`].
+    band: usize,
     length: usize,
     direction: FftDirection,
 }
@@ -136,11 +193,16 @@ impl<T: Copy + num_traits::Num + TransposeFactory<T> + 'static> Plan<T> {
         if self.stages.len() < 2 || u32::try_from(length).is_err() {
             return Ok(self);
         }
-        if length.is_power_of_two()
-            && ALIASED_LIMIT.is_some_and(|limit| length * size_of::<Complex<T>>() > limit)
-        {
+        if length.is_power_of_two() && length > longest_power_of_two::<T>() {
             return Ok(self);
         }
+        let band = transpose_band::<T>(length, self.leaf.length());
+        self.fuse_with_band(band)
+    }
+
+    /// [`Plan::fuse`] for a chain of at least two stages.
+    fn fuse_with_band(self, band: usize) -> Result<Plan<T>, ZaftError> {
+        let length = self.executor.length();
         let Plan {
             executor,
             stages,
@@ -182,6 +244,7 @@ impl<T: Copy + num_traits::Num + TransposeFactory<T> + 'static> Plan<T> {
         let fused = Arc::new(FusedStages {
             order,
             transpose_executor: T::transpose_strategy(leaf.length(), outer_rows),
+            band,
             length,
             direction: executor.direction(),
             stages: stages.clone(),
@@ -247,16 +310,18 @@ impl<T: Copy + num_traits::Num + TransposeFactory<T> + 'static> FusedStages<T> {
     fn transpose(&self, input: &[Complex<T>], output: &mut [Complex<T>]) {
         let leaf = self.leaf.length();
         let inner_count = self.order.len();
-        for &(inner, reversed) in self.order.iter() {
-            let inner = inner as usize;
-            self.transpose_executor.transpose_strided(
-                &input[inner * leaf..],
-                inner_count * leaf,
-                &mut output[reversed as usize * self.outer_rows..],
-                inner_count * self.outer_rows,
-                leaf,
-                self.outer_rows,
-            );
+        let output_stride = inner_count * self.outer_rows;
+        for x in (0..leaf).step_by(self.band) {
+            for &(inner, reversed) in self.order.iter() {
+                self.transpose_executor.transpose_strided(
+                    &input[inner as usize * leaf + x..],
+                    inner_count * leaf,
+                    &mut output[x * output_stride + reversed as usize * self.outer_rows..],
+                    output_stride,
+                    self.band.min(leaf - x),
+                    self.outer_rows,
+                );
+            }
         }
     }
 
@@ -382,6 +447,7 @@ mod tests {
     fn fused_matches_nested<T: FftSample + PartialEq + std::fmt::Debug>(
         radices: &[usize],
         leaf: usize,
+        band: usize,
     ) where
         f64: AsPrimitive<T>,
     {
@@ -395,7 +461,7 @@ mod tests {
                 }
             }
             let nested = plan.executor.clone();
-            let fused = plan.fuse().unwrap().executor;
+            let fused = plan.fuse_with_band(band).unwrap().executor;
             assert!(!Arc::ptr_eq(&nested, &fused), "{radices:?} was not fused");
             let n = nested.length();
             let src: Vec<Complex<T>> = (0..2 * n)
@@ -445,9 +511,48 @@ mod tests {
             (&[16, 8], 25),
             (&[7, 16, 2], 3),
         ] {
-            fused_matches_nested::<f32>(radices, leaf);
-            fused_matches_nested::<f64>(radices, leaf);
+            for band in [leaf, 1, 3, 4, 8] {
+                fused_matches_nested::<f32>(radices, leaf, band.min(leaf));
+                fused_matches_nested::<f64>(radices, leaf, band.min(leaf));
+            }
         }
+    }
+
+    /// The plans the planner really makes for long powers of two.
+    fn long_powers_match_nested<T: FftSample + PartialEq>(exponents: std::ops::RangeInclusive<u32>)
+    where
+        f64: AsPrimitive<T>,
+    {
+        for exponent in exponents {
+            let n = 1usize << exponent;
+            let plan = Zaft::plan::<T>(n, FftDirection::Forward).unwrap();
+            let Some(nested) = plan.stages.first() else {
+                continue;
+            };
+            let src: Vec<Complex<T>> = (0..n)
+                .map(|i| {
+                    Complex::new(
+                        ((i * 7919 % 1013) as f64 * 1e-3 - 0.5).as_(),
+                        ((i * 6101 % 997) as f64 * 1e-3 - 0.5).as_(),
+                    )
+                })
+                .collect();
+            let mut expected = src.clone();
+            nested.execute(&mut expected).unwrap();
+            let mut actual = src.clone();
+            plan.executor.execute(&mut actual).unwrap();
+            assert_eq!(expected, actual, "in place, 2^{exponent}");
+            plan.executor
+                .execute_out_of_place(&src, &mut actual)
+                .unwrap();
+            assert_eq!(expected, actual, "out of place, 2^{exponent}");
+        }
+    }
+
+    #[test]
+    fn test_long_powers_of_two() {
+        long_powers_match_nested::<f32>(17..=20);
+        long_powers_match_nested::<f64>(17..=20);
     }
 
     fn two_stages() -> Option<Plan<f32>> {

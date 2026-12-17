@@ -86,7 +86,7 @@ where
 
         let execution_length = width * height;
         let width_scratch_length = width_executor.scratch_length();
-        let width_destructive_scratch_length = width_executor.scratch_length();
+        let width_destructive_scratch_length = width_executor.destructive_scratch_length();
         let height_scratch_length = height_executor.scratch_length();
 
         Ok(MixedRadix {

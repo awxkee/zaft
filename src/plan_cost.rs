@@ -1202,6 +1202,12 @@ impl Drop for RuleScope {
     }
 }
 
+/// Whether a [`RuleScope`] is alive on this thread.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn in_rule_scope() -> bool {
+    RULES_ONLY.with(Cell::get) > 0
+}
+
 /// Starts a [`RuleScope`] if `n` is on this backend's `keep_rules` list.
 pub(crate) fn rule_scope<T: 'static>(n: usize) -> Option<RuleScope> {
     let table = cost_table::<T>()?;

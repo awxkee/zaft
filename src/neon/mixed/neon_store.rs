@@ -26,7 +26,7 @@
  * // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
-use crate::neon::util::{vfcmul_f32, vfcmulq_f32, vfcmulq_f64};
+use crate::neon::util::{vfcmulq_f32, vfcmulq_f64};
 use num_complex::Complex;
 use num_traits::MulAdd;
 use std::arch::aarch64::*;
@@ -41,11 +41,6 @@ pub(crate) struct NeonStoreD {
 #[derive(Clone, Copy)]
 pub(crate) struct NeonStoreF {
     pub(crate) v: float32x4_t,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct NeonStoreFh {
-    pub(crate) v: float32x2_t,
 }
 
 impl NeonStoreD {
@@ -113,31 +108,8 @@ impl NeonStoreD {
     }
 
     #[inline(always)]
-    pub(crate) fn transpose_2x2(&self, other: Self) -> [Self; 2] {
-        unsafe {
-            [
-                NeonStoreD {
-                    v: vtrn1q_f64(self.v, other.v),
-                },
-                NeonStoreD {
-                    v: vtrn2q_f64(self.v, other.v),
-                },
-            ]
-        }
-    }
-
-    #[inline(always)]
     pub(crate) fn mul_f64_add(&self, p0: f64, p1: Self) -> Self {
         unsafe { NeonStoreD::raw(vfmaq_n_f64(p1.v, self.v, p0)) }
-    }
-
-    #[inline(always)]
-    pub(crate) fn unpack_evens(&self, other: Self) -> Self {
-        unsafe {
-            NeonStoreD {
-                v: vtrn1q_f64(self.v, other.v),
-            }
-        }
     }
 
     #[inline(always)]
@@ -224,11 +196,6 @@ impl NeonStoreD {
     #[inline(always)]
     pub(crate) fn write_real(&self, to_ref: &mut [f64]) {
         unsafe { vst1q_f64(to_ref.as_mut_ptr().cast(), self.v) }
-    }
-
-    #[inline(always)]
-    pub(crate) fn write_real_lo(&self, to_ref: &mut [f64]) {
-        unsafe { vst1q_lane_f64::<0>(to_ref.as_mut_ptr().cast(), self.v) }
     }
 
     #[inline(always)]
@@ -346,46 +313,9 @@ impl NeonStoreF {
         }
     }
 
-    #[inline]
-    pub(crate) fn dup_lo_complex(self) -> Self {
-        unsafe {
-            NeonStoreF {
-                v: vreinterpretq_f32_f64(vtrn1q_f64(
-                    vreinterpretq_f64_f32(self.v),
-                    vreinterpretq_f64_f32(self.v),
-                )),
-            }
-        }
-    }
-
-    #[inline]
-    pub(crate) fn unpack_evens(self, other: Self) -> Self {
-        unsafe {
-            NeonStoreF {
-                v: vuzp1q_f32(self.v, other.v),
-            }
-        }
-    }
-
     #[inline(always)]
     pub(crate) fn write_real(&self, to_ref: &mut [f32]) {
         unsafe { vst1q_f32(to_ref.as_mut_ptr().cast(), self.v) }
-    }
-
-    #[inline(always)]
-    pub(crate) fn write_real_lo1(&self, to_ref: &mut [f32]) {
-        unsafe { vst1q_lane_f32::<0>(to_ref.as_mut_ptr().cast(), self.v) }
-    }
-
-    #[inline(always)]
-    pub(crate) fn write_real_lo2(&self, to_ref: &mut [f32]) {
-        unsafe { vst1_f32(to_ref.as_mut_ptr().cast(), vget_low_f32(self.v)) }
-    }
-
-    #[inline(always)]
-    pub(crate) fn write_real_lo3(&self, to_ref: &mut [f32]) {
-        unsafe { vst1_f32(to_ref.as_mut_ptr().cast(), vget_low_f32(self.v)) }
-        unsafe { vst1q_lane_f32::<2>(to_ref.get_unchecked_mut(2..).as_mut_ptr().cast(), self.v) }
     }
 
     #[inline(always)]
@@ -404,11 +334,6 @@ impl NeonStoreF {
             let qh = vzip2q_f32(self.v, other.v);
             [NeonStoreF { v: ql }, NeonStoreF { v: qh }]
         }
-    }
-
-    #[inline]
-    pub(crate) fn to_lo(self) -> NeonStoreFh {
-        unsafe { NeonStoreFh::raw(vget_low_f32(self.v)) }
     }
 
     #[inline]
@@ -537,11 +462,6 @@ impl NeonStoreF {
         }
     }
 
-    #[inline(always)]
-    pub(crate) fn lo(self) -> NeonStoreFh {
-        unsafe { NeonStoreFh::raw(vget_low_f32(self.v)) }
-    }
-
     #[inline]
     pub(crate) fn from_complex_lou(complex: &MaybeUninit<Complex<f32>>) -> Self {
         unsafe {
@@ -629,64 +549,6 @@ impl NeonStoreF {
     }
 }
 
-impl NeonStoreFh {
-    #[inline]
-    pub(crate) fn raw(r: float32x2_t) -> NeonStoreFh {
-        NeonStoreFh { v: r }
-    }
-
-    #[inline(always)]
-    pub(crate) fn load(ptr: &[Complex<f32>]) -> Self {
-        unsafe {
-            NeonStoreFh {
-                v: vld1_f32(ptr.as_ptr().cast()),
-            }
-        }
-    }
-
-    // #[inline]
-    // pub(crate) fn from_complex_ref(complex: &[Complex<f32>]) -> Self {
-    //     unsafe {
-    //         NeonStoreFh {
-    //             v: vld1_f32(complex.as_ptr().cast()),
-    //         }
-    //     }
-    // }
-
-    #[inline]
-    pub(crate) fn write(&self, to_ref: &mut [Complex<f32>]) {
-        unsafe { vst1_f32(to_ref.as_mut_ptr().cast(), self.v) }
-    }
-
-    #[inline]
-    pub(crate) fn mul_by_complex(self, other: NeonStoreFh) -> Self {
-        NeonStoreFh {
-            v: vfcmul_f32(self.v, other.v),
-        }
-    }
-
-    #[inline]
-    #[cfg(feature = "fcma")]
-    #[target_feature(enable = "fcma")]
-    pub(crate) fn fcmul_fcma(self, other: NeonStoreFh) -> Self {
-        NeonStoreFh {
-            v: vcmla_rot90_f32(vcmla_f32(vdup_n_f32(0.), self.v, other.v), self.v, other.v),
-        }
-    }
-
-    #[inline(always)]
-    pub(crate) fn xor(&self, other: Self) -> Self {
-        unsafe {
-            NeonStoreFh {
-                v: vreinterpret_f32_u32(veor_u32(
-                    vreinterpret_u32_f32(self.v),
-                    vreinterpret_u32_f32(other.v),
-                )),
-            }
-        }
-    }
-}
-
 impl Default for NeonStoreD {
     #[inline(always)]
     fn default() -> Self {
@@ -698,13 +560,6 @@ impl Default for NeonStoreF {
     #[inline]
     fn default() -> Self {
         unsafe { NeonStoreF { v: vdupq_n_f32(0.) } }
-    }
-}
-
-impl Default for NeonStoreFh {
-    #[inline]
-    fn default() -> Self {
-        unsafe { NeonStoreFh { v: vdup_n_f32(0.) } }
     }
 }
 
@@ -879,27 +734,6 @@ impl SplitTwiddleF {
             ))
         }
     }
-
-    /// [`Self::mul`] for the first complex value of the vector only.
-    ///
-    /// # Safety
-    /// `twiddles` must hold at least `2 * row + 2` entries.
-    #[inline(always)]
-    pub(crate) unsafe fn mul_half(
-        value: NeonStoreFh,
-        twiddles: &[NeonStoreF],
-        row: usize,
-    ) -> NeonStoreFh {
-        unsafe {
-            let scale = vget_low_f32(twiddles.get_unchecked(2 * row).v);
-            let cross = vget_low_f32(twiddles.get_unchecked(2 * row + 1).v);
-            NeonStoreFh::raw(vfma_f32(
-                vrev64_f32(vmul_f32(cross, value.v)),
-                scale,
-                value.v,
-            ))
-        }
-    }
 }
 
 /// Column-stage twiddles stored as plain complex values for the FCMA product.
@@ -929,17 +763,5 @@ impl FcmaTwiddleF {
     #[target_feature(enable = "fcma")]
     pub(crate) unsafe fn mul(value: NeonStoreF, twiddles: &[NeonStoreF], row: usize) -> NeonStoreF {
         value.fcmul_fcma(unsafe { *twiddles.get_unchecked(row) })
-    }
-
-    /// # Safety
-    /// `twiddles` must hold at least `row + 1` entries.
-    #[inline]
-    #[target_feature(enable = "fcma")]
-    pub(crate) unsafe fn mul_half(
-        value: NeonStoreFh,
-        twiddles: &[NeonStoreF],
-        row: usize,
-    ) -> NeonStoreFh {
-        value.fcmul_fcma(unsafe { twiddles.get_unchecked(row).lo() })
     }
 }

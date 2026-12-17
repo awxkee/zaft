@@ -29,38 +29,11 @@
 use crate::{C2RFftExecutor, FftExecutor, ZaftError};
 use std::sync::Arc;
 
-/// Complex leaves amortize tiny row FFTs over a batch; larger widths use
-/// real inverse children and retain only their half spectra.
-#[cfg_attr(
-    not(any(
-        all(target_arch = "aarch64", feature = "neon"),
-        all(target_arch = "x86_64", feature = "avx")
-    )),
-    allow(dead_code)
-)]
-pub(crate) enum C2rChild<T> {
-    Complex(Arc<dyn FftExecutor<T> + Send + Sync>),
-    Real(Arc<dyn C2RFftExecutor<T> + Send + Sync>),
-    Paired {
-        real: Arc<dyn C2RFftExecutor<T> + Send + Sync>,
-        complex: Arc<dyn FftExecutor<T> + Send + Sync>,
-    },
-}
-
 pub(crate) trait C2RAlgorithmFactory<T> {
-    fn c2r_mixed_radix3(
-        width_executor: C2rChild<T>,
-    ) -> Result<Option<Arc<dyn C2RFftExecutor<T> + Send + Sync>>, ZaftError>;
-    fn c2r_mixed_radix5(
-        width_executor: C2rChild<T>,
-    ) -> Result<Option<Arc<dyn C2RFftExecutor<T> + Send + Sync>>, ZaftError>;
-    fn c2r_mixed_radix7(
-        width_executor: C2rChild<T>,
-    ) -> Result<Option<Arc<dyn C2RFftExecutor<T> + Send + Sync>>, ZaftError>;
-    fn c2r_mixed_radix9(
-        width_executor: C2rChild<T>,
-    ) -> Result<Option<Arc<dyn C2RFftExecutor<T> + Send + Sync>>, ZaftError>;
-    fn c2r_mixed_radix11(
-        width_executor: C2rChild<T>,
+    /// A stage that transforms its rows before the radix butterflies; `None`
+    /// where the target or the radix has none.
+    fn c2r_rows_first(
+        radix: usize,
+        rows: Arc<dyn FftExecutor<T> + Send + Sync>,
     ) -> Result<Option<Arc<dyn C2RFftExecutor<T> + Send + Sync>>, ZaftError>;
 }
