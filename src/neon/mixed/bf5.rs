@@ -27,8 +27,8 @@
  * // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 use crate::FftDirection;
-use crate::neon::mixed::neon_store::{NeonStoreD, NeonStoreF, NeonStoreFh};
-use crate::neon::util::{v_rotate90_f32, v_rotate90_f64, vh_rotate90_f32};
+use crate::neon::mixed::neon_store::{NeonStoreD, NeonStoreF};
+use crate::neon::util::{v_rotate90_f32, v_rotate90_f64};
 use crate::util::compute_twiddle;
 use num_complex::Complex;
 use std::arch::aarch64::*;
@@ -214,49 +214,6 @@ impl ColumnButterfly5f {
             ]
         }
     }
-
-    #[inline(always)]
-    pub(crate) fn exech(&self, store: [NeonStoreFh; 5]) -> [NeonStoreFh; 5] {
-        unsafe {
-            let x14p = vadd_f32(store[1].v, store[4].v);
-            let x14n = vsub_f32(store[1].v, store[4].v);
-            let x23p = vadd_f32(store[2].v, store[3].v);
-            let x23n = vsub_f32(store[2].v, store[3].v);
-            let y0 = vadd_f32(vadd_f32(store[0].v, x14p), x23p);
-
-            let temp_b1_1 = vmul_n_f32(x14n, self.twiddle1.im);
-            let temp_b2_1 = vmul_n_f32(x14n, self.twiddle2.im);
-
-            let temp_a1 = vfma_n_f32(
-                vfma_n_f32(store[0].v, x14p, self.twiddle1.re),
-                x23p,
-                self.twiddle2.re,
-            );
-            let temp_a2 = vfma_n_f32(
-                vfma_n_f32(store[0].v, x14p, self.twiddle2.re),
-                x23p,
-                self.twiddle1.re,
-            );
-
-            let temp_b1 = vfma_n_f32(temp_b1_1, x23n, self.twiddle2.im);
-            let temp_b2 = vfms_n_f32(temp_b2_1, x23n, self.twiddle1.im);
-
-            let temp_b1_rot = vh_rotate90_f32(temp_b1, vget_low_f32(self.rotate));
-            let temp_b2_rot = vh_rotate90_f32(temp_b2, vget_low_f32(self.rotate));
-
-            let y1 = vadd_f32(temp_a1, temp_b1_rot);
-            let y2 = vadd_f32(temp_a2, temp_b2_rot);
-            let y3 = vsub_f32(temp_a2, temp_b2_rot);
-            let y4 = vsub_f32(temp_a1, temp_b1_rot);
-            [
-                NeonStoreFh::raw(y0),
-                NeonStoreFh::raw(y1),
-                NeonStoreFh::raw(y2),
-                NeonStoreFh::raw(y3),
-                NeonStoreFh::raw(y4),
-            ]
-        }
-    }
 }
 
 #[cfg(feature = "fcma")]
@@ -314,48 +271,6 @@ impl ColumnFcmaButterfly5f {
             NeonStoreF::raw(y2),
             NeonStoreF::raw(y3),
             NeonStoreF::raw(y4),
-        ]
-    }
-
-    #[inline]
-    #[target_feature(enable = "fcma")]
-    pub(crate) fn exech(&self, store: [NeonStoreFh; 5]) -> [NeonStoreFh; 5] {
-        let x14p = vadd_f32(store[1].v, store[4].v);
-        let x14n = vsub_f32(store[1].v, store[4].v);
-        let x23p = vadd_f32(store[2].v, store[3].v);
-        let x23n = vsub_f32(store[2].v, store[3].v);
-        let y0 = vadd_f32(vadd_f32(store[0].v, x14p), x23p);
-
-        let temp_b1_1 = vmul_n_f32(x14n, self.twiddle1.im);
-        let temp_b2_1 = vmul_n_f32(x14n, self.twiddle2.im);
-
-        let temp_a1 = vfma_n_f32(
-            vfma_n_f32(store[0].v, x14p, self.twiddle1.re),
-            x23p,
-            self.twiddle2.re,
-        );
-        let temp_a2 = vfma_n_f32(
-            vfma_n_f32(store[0].v, x14p, self.twiddle2.re),
-            x23p,
-            self.twiddle1.re,
-        );
-
-        let temp_b1 = vfma_n_f32(temp_b1_1, x23n, self.twiddle2.im);
-        let temp_b2 = vfms_n_f32(temp_b2_1, x23n, self.twiddle1.im);
-
-        let temp_b1_rot = vcadd_rot90_f32(vdup_n_f32(0.), temp_b1);
-        let temp_b2_rot = vcadd_rot90_f32(vdup_n_f32(0.), temp_b2);
-
-        let y1 = vadd_f32(temp_a1, temp_b1_rot);
-        let y2 = vadd_f32(temp_a2, temp_b2_rot);
-        let y3 = vsub_f32(temp_a2, temp_b2_rot);
-        let y4 = vsub_f32(temp_a1, temp_b1_rot);
-        [
-            NeonStoreFh::raw(y0),
-            NeonStoreFh::raw(y1),
-            NeonStoreFh::raw(y2),
-            NeonStoreFh::raw(y3),
-            NeonStoreFh::raw(y4),
         ]
     }
 }

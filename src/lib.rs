@@ -328,6 +328,10 @@ static PRIME_CACHE_DF: OnceLock<RwLock<HashMap<usize, Arc<dyn FftExecutor<f64> +
 static PRIME_CACHE_DB: OnceLock<RwLock<HashMap<usize, Arc<dyn FftExecutor<f64> + Send + Sync>>>> =
     OnceLock::new();
 
+/// Longest prime whose plan is kept: cached plans are never evicted.
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_CACHED_PRIME: usize = 4000;
+
 pub(crate) trait FftPrimeCache<T> {
     #[cfg(not(target_arch = "wasm32"))]
     fn has_cached_prime(
@@ -344,9 +348,6 @@ impl FftPrimeCache<f32> for f32 {
         n: usize,
         fft_direction: FftDirection,
     ) -> Option<Arc<dyn FftExecutor<f32> + Send + Sync>> {
-        if n >= 4000 {
-            return None;
-        }
         let cache = (match fft_direction {
             FftDirection::Forward => &PRIME_CACHE_F,
             FftDirection::Inverse => &PRIME_CACHE_B,
@@ -361,9 +362,6 @@ impl FftPrimeCache<f32> for f32 {
         fft: Arc<dyn FftExecutor<f32> + Send + Sync>,
     ) {
         let length = fft.length();
-        if length > 4000 {
-            return;
-        }
         let cache = (match fft_direction {
             FftDirection::Forward => &PRIME_CACHE_F,
             FftDirection::Inverse => &PRIME_CACHE_B,
@@ -379,9 +377,6 @@ impl FftPrimeCache<f64> for f64 {
         n: usize,
         fft_direction: FftDirection,
     ) -> Option<Arc<dyn FftExecutor<f64> + Send + Sync>> {
-        if n >= 4000 {
-            return None;
-        }
         let cache = (match fft_direction {
             FftDirection::Forward => &PRIME_CACHE_DF,
             FftDirection::Inverse => &PRIME_CACHE_DB,
@@ -396,9 +391,6 @@ impl FftPrimeCache<f64> for f64 {
         fft: Arc<dyn FftExecutor<f64> + Send + Sync>,
     ) {
         let length = fft.length();
-        if length > 4000 {
-            return;
-        }
         let cache = (match fft_direction {
             FftDirection::Forward => &PRIME_CACHE_DF,
             FftDirection::Inverse => &PRIME_CACHE_DB,
@@ -819,22 +811,20 @@ impl Zaft {
     where
         f64: AsPrimitive<T>,
     {
-        if let Some(cached) = T::has_cached_prime(n, direction) {
+        // Inside a rule scope the inner transform is planned differently, so
+        // sharing it would make plans depend on the order they were built in.
+        let cacheable = n <= MAX_CACHED_PRIME && !plan_cost::in_rule_scope();
+        if cacheable && let Some(cached) = T::has_cached_prime(n, direction) {
             return Ok(cached);
         }
-        if n <= 6000 {
-            if Zaft::prime_uses_bluestein(n) {
-                return Zaft::make_bluestein(n, direction);
-            }
-            return Zaft::make_raders(n, direction);
-        }
-        let new_prime = if Zaft::prime_uses_bluestein(n) {
+        let fft_executor = if Zaft::prime_uses_bluestein(n) {
             Zaft::make_bluestein(n, direction)
         } else {
             Zaft::make_raders(n, direction)
-        };
-        let fft_executor = new_prime?;
-        T::put_prime_to_cache(direction, fft_executor.clone());
+        }?;
+        if cacheable {
+            T::put_prime_to_cache(direction, fft_executor.clone());
+        }
         Ok(fft_executor)
     }
 
@@ -1092,20 +1082,28 @@ impl Zaft {
         // ways. Once the rows of a stage are that far apart, the eight
         // streams of a radix-8 pass share one cache set; radix-4 chains
         // measured 10-25% faster at 2^15 and 2^16, and 30-45% from there to
-        // 2^19 (M3).
+        // 2^19 (M3). Above that the chains were picked together with the
+        // banded transposition, see `fused_stages`. For f32 it stops paying
+        // off at 2^21.
         #[cfg(all(target_arch = "aarch64", target_vendor = "apple", feature = "neon"))]
         {
-            let exponent = n.trailing_zeros();
-            if (15..=19).contains(&exponent) {
-                // Innermost first.
-                let (leaf, radices): (usize, &[usize]) = match exponent {
-                    15 => (512, &[4, 4]),
-                    16 => (1024, &[4, 4]),
-                    17 => (512, &[4, 4, 4]),
-                    18 => (1024, &[4, 4, 4]),
-                    _ if T::butterfly2048(fft_direction).is_some() => (2048, &[4, 4, 4]),
-                    _ => (1024, &[2, 4, 4, 4]),
-                };
+            let single = size_of::<T>() == 4;
+            // Innermost first, without the outer radix 4.
+            let chain: Option<(usize, &[usize])> = match n.trailing_zeros() {
+                15 => Some((512, &[4, 4])),
+                16 => Some((1024, &[4, 4])),
+                17 => Some((512, &[4, 4, 4])),
+                18 => Some((1024, &[4, 4, 4])),
+                19 if !single => Some((512, &[4, 4, 4, 4])),
+                20 if !single => Some((256, &[4, 4, 4, 4, 4])),
+                21 if !single => Some((256, &[8, 4, 4, 4, 4])),
+                22 if !single => Some((512, &[8, 4, 4, 4, 4])),
+                19 if T::butterfly2048(fft_direction).is_some() => Some((2048, &[4, 4, 4])),
+                19 => Some((1024, &[2, 4, 4, 4])),
+                20 if T::butterfly2048(fft_direction).is_some() => Some((2048, &[4, 4, 8])),
+                _ => None,
+            };
+            if let Some((leaf, radices)) = chain {
                 let mut child = Some(Zaft::plan(leaf, fft_direction)?);
                 for &radix in radices {
                     let Some(plan) = child else { break };
@@ -1779,6 +1777,23 @@ mod tests {
 
     #[cfg(target_arch = "wasm32")]
     wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_node_experimental);
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn test_prime_plans_are_cached() {
+        use std::sync::Arc;
+        for n in [1009usize, 3989] {
+            for direction in [FftDirection::Forward, FftDirection::Inverse] {
+                let first = Zaft::make_prime::<f32>(n, direction).unwrap();
+                let second = Zaft::make_prime::<f32>(n, direction).unwrap();
+                assert!(Arc::ptr_eq(&first, &second), "{n} was planned twice");
+                assert_eq!((second.length(), second.direction()), (n, direction));
+            }
+        }
+        let first = Zaft::make_prime::<f32>(4003, FftDirection::Forward).unwrap();
+        let second = Zaft::make_prime::<f32>(4003, FftDirection::Forward).unwrap();
+        assert!(!Arc::ptr_eq(&first, &second), "4003 is over the limit");
+    }
 
     platform_test! {
         fn test_generic_radix11_and_radix13_powers() {

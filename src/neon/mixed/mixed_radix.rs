@@ -660,7 +660,7 @@ macro_rules! define_mixed_radix_neon_f {
                         output[0].write_lo(chunk.get_unchecked_mut(partial_remainder_base..));
                     }
 
-                    // here LLVM doesn't "see" NeonStoreFh as the same type returned by output
+                    // here LLVM doesn't "see" NeonStoreF as the same type returned by output
                     // so we need to force cast it onwards to the same type
                     let mut twiddles = [NeonStoreF::default(); TWIDDLES_PER_COLUMN];
                     for i in 0..TWIDDLES_PER_COLUMN {
@@ -782,7 +782,7 @@ macro_rules! define_mixed_radix_neon_f {
                         output[0].write_lo(scratch.get_unchecked_mut(partial_remainder_base..));
                     }
 
-                    // here LLVM doesn't "see" NeonStoreFh as the same type returned by output
+                    // here LLVM doesn't "see" NeonStoreF as the same type returned by output
                     // so we need to force cast it onwards to the same type
                     let mut twiddles = [NeonStoreF::default(); TWIDDLES_PER_COLUMN];
                     for i in 0..TWIDDLES_PER_COLUMN {

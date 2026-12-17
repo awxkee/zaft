@@ -61,6 +61,12 @@ pub(super) fn fused_even_r2c_radix_f32(length: usize) -> Option<usize> {
             return None;
         }
     }
+    // On Apple cores the ordinary path wins from here on: its packed FFT gets
+    // the single transposition of `fused_stages`, which a fused first stage
+    // cannot share. 3-23% faster on an M3; EPYC and Neoverse V2 did not gain.
+    if cfg!(all(target_arch = "aarch64", target_vendor = "apple")) && length >= 32768 {
+        return None;
+    }
     match length / 2 {
         4096 => Some(4),
         packed if packed >= 8192 => Some(8),

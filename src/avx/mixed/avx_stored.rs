@@ -26,7 +26,7 @@
  * // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
-use crate::avx::util::{_mm256_fcmul_pd, _mm256_fcmul_pd_conj_a, shuffle};
+use crate::avx::util::{_mm256_fcmul_pd, _mm256_fcmul_pd_conj_a};
 use num_complex::Complex;
 use num_traits::MulAdd;
 use std::arch::x86_64::*;
@@ -100,15 +100,6 @@ impl AvxStoreD {
     #[target_feature(enable = "avx2")]
     pub(crate) fn reverse_complex(&self) -> Self {
         AvxStoreD::raw(_mm256_permute2f128_pd::<0x01>(self.v, self.v))
-    }
-
-    #[inline]
-    #[target_feature(enable = "avx2")]
-    pub(crate) fn dup_lo_complex(&self) -> Self {
-        Self::raw(_mm256_setr_m128d(
-            _mm256_castpd256_pd128(self.v),
-            _mm256_castpd256_pd128(self.v),
-        ))
     }
 
     #[inline]
@@ -332,30 +323,6 @@ impl AvxStoreD {
         unsafe { _mm256_storeu_pd(to_ref.as_mut_ptr().cast(), self.v) }
     }
 
-    #[inline]
-    #[target_feature(enable = "avx2")]
-    pub(crate) fn write_real_lo1(&self, to_ref: &mut [f64]) {
-        unsafe { _mm_storel_pd(to_ref.as_mut_ptr().cast(), _mm256_castpd256_pd128(self.v)) }
-    }
-
-    #[inline]
-    #[target_feature(enable = "avx2")]
-    pub(crate) fn write_real_lo2(&self, to_ref: &mut [f64]) {
-        unsafe { _mm_storeu_pd(to_ref.as_mut_ptr().cast(), _mm256_castpd256_pd128(self.v)) }
-    }
-
-    #[inline]
-    #[target_feature(enable = "avx2")]
-    pub(crate) fn write_real_lo3(&self, to_ref: &mut [f64]) {
-        unsafe { _mm_storeu_pd(to_ref.as_mut_ptr().cast(), _mm256_castpd256_pd128(self.v)) }
-        unsafe {
-            _mm_storel_pd(
-                to_ref.get_unchecked_mut(2..).as_mut_ptr().cast(),
-                _mm256_extractf128_pd::<1>(self.v),
-            )
-        }
-    }
-
     /// Splits packed twiddles into `[re, re, ..]` and `[im, im, ..]` for [`Self::mul_by_split`].
     #[inline(always)]
     pub(crate) fn split(self) -> [AvxStoreD; 2] {
@@ -394,13 +361,6 @@ impl AvxStoreD {
         AvxStoreD {
             v: _mm256_fcmul_pd_conj_a(self.v, other.v),
         }
-    }
-
-    #[inline]
-    #[target_feature(enable = "avx2")]
-    pub(crate) fn unpack_evens(&self, other: Self) -> Self {
-        let q = _mm256_unpacklo_pd(self.v, other.v);
-        Self::raw(_mm256_permute4x64_pd::<{ shuffle(3, 1, 2, 0) }>(q))
     }
 }
 

@@ -28,8 +28,8 @@
  */
 use crate::FftDirection;
 use crate::neon::butterflies::NeonButterfly;
-use crate::neon::mixed::neon_store::{NeonStoreD, NeonStoreF, NeonStoreFh};
-use crate::neon::util::{v_rotate90_f32, v_rotate90_f64, vh_rotate90_f32};
+use crate::neon::mixed::neon_store::{NeonStoreD, NeonStoreF};
+use crate::neon::util::{v_rotate90_f32, v_rotate90_f64};
 use crate::util::compute_twiddle;
 use num_complex::Complex;
 use std::arch::aarch64::*;
@@ -239,54 +239,6 @@ impl ColumnButterfly7f {
             ]
         }
     }
-
-    #[inline(always)]
-    pub(crate) fn exech(&self, store: [NeonStoreFh; 7]) -> [NeonStoreFh; 7] {
-        unsafe {
-            let (x1p6, x1m6) = NeonButterfly::butterfly2h_f32(store[1].v, store[6].v);
-            let x1m6 = vh_rotate90_f32(x1m6, vget_low_f32(self.rotate));
-            let y00 = vadd_f32(store[0].v, x1p6);
-            let (x2p5, x2m5) = NeonButterfly::butterfly2h_f32(store[2].v, store[5].v);
-            let x2m5 = vh_rotate90_f32(x2m5, vget_low_f32(self.rotate));
-            let y00 = vadd_f32(y00, x2p5);
-            let (x3p4, x3m4) = NeonButterfly::butterfly2h_f32(store[3].v, store[4].v);
-            let x3m4 = vh_rotate90_f32(x3m4, vget_low_f32(self.rotate));
-            let y00 = vadd_f32(y00, x3p4);
-
-            let m0106a = vfma_n_f32(store[0].v, x1p6, self.twiddle1.re);
-            let m0106a = vfma_n_f32(m0106a, x2p5, self.twiddle2.re);
-            let m0106a = vfma_n_f32(m0106a, x3p4, self.twiddle3.re);
-            let m0106b = vmul_n_f32(x1m6, self.twiddle1.im);
-            let m0106b = vfma_n_f32(m0106b, x2m5, self.twiddle2.im);
-            let m0106b = vfma_n_f32(m0106b, x3m4, self.twiddle3.im);
-            let (y01, y06) = NeonButterfly::butterfly2h_f32(m0106a, m0106b);
-
-            let m0205a = vfma_n_f32(store[0].v, x1p6, self.twiddle2.re);
-            let m0205a = vfma_n_f32(m0205a, x2p5, self.twiddle3.re);
-            let m0205a = vfma_n_f32(m0205a, x3p4, self.twiddle1.re);
-            let m0205b = vmul_n_f32(x1m6, self.twiddle2.im);
-            let m0205b = vfms_n_f32(m0205b, x2m5, self.twiddle3.im);
-            let m0205b = vfms_n_f32(m0205b, x3m4, self.twiddle1.im);
-            let (y02, y05) = NeonButterfly::butterfly2h_f32(m0205a, m0205b);
-
-            let m0304a = vfma_n_f32(store[0].v, x1p6, self.twiddle3.re);
-            let m0304a = vfma_n_f32(m0304a, x2p5, self.twiddle1.re);
-            let m0304a = vfma_n_f32(m0304a, x3p4, self.twiddle2.re);
-            let m0304b = vmul_n_f32(x1m6, self.twiddle3.im);
-            let m0304b = vfms_n_f32(m0304b, x2m5, self.twiddle1.im);
-            let m0304b = vfma_n_f32(m0304b, x3m4, self.twiddle2.im);
-            let (y03, y04) = NeonButterfly::butterfly2h_f32(m0304a, m0304b);
-            [
-                NeonStoreFh::raw(y00),
-                NeonStoreFh::raw(y01),
-                NeonStoreFh::raw(y02),
-                NeonStoreFh::raw(y03),
-                NeonStoreFh::raw(y04),
-                NeonStoreFh::raw(y05),
-                NeonStoreFh::raw(y06),
-            ]
-        }
-    }
 }
 
 #[cfg(feature = "fcma")]
@@ -350,53 +302,6 @@ impl ColumnFcmaButterfly7f {
             NeonStoreF::raw(y04),
             NeonStoreF::raw(y05),
             NeonStoreF::raw(y06),
-        ]
-    }
-
-    #[inline]
-    #[target_feature(enable = "fcma")]
-    pub(crate) fn exech(&self, store: [NeonStoreFh; 7]) -> [NeonStoreFh; 7] {
-        let (x1p6, x1m6) = NeonButterfly::butterfly2h_f32(store[1].v, store[6].v);
-        let x1m6 = vcadd_rot90_f32(vdup_n_f32(0.), x1m6);
-        let y00 = vadd_f32(store[0].v, x1p6);
-        let (x2p5, x2m5) = NeonButterfly::butterfly2h_f32(store[2].v, store[5].v);
-        let x2m5 = vcadd_rot90_f32(vdup_n_f32(0.), x2m5);
-        let y00 = vadd_f32(y00, x2p5);
-        let (x3p4, x3m4) = NeonButterfly::butterfly2h_f32(store[3].v, store[4].v);
-        let x3m4 = vcadd_rot90_f32(vdup_n_f32(0.), x3m4);
-        let y00 = vadd_f32(y00, x3p4);
-
-        let m0106a = vfma_n_f32(store[0].v, x1p6, self.twiddle1.re);
-        let m0106a = vfma_n_f32(m0106a, x2p5, self.twiddle2.re);
-        let m0106a = vfma_n_f32(m0106a, x3p4, self.twiddle3.re);
-        let m0106b = vmul_n_f32(x1m6, self.twiddle1.im);
-        let m0106b = vfma_n_f32(m0106b, x2m5, self.twiddle2.im);
-        let m0106b = vfma_n_f32(m0106b, x3m4, self.twiddle3.im);
-        let (y01, y06) = NeonButterfly::butterfly2h_f32(m0106a, m0106b);
-
-        let m0205a = vfma_n_f32(store[0].v, x1p6, self.twiddle2.re);
-        let m0205a = vfma_n_f32(m0205a, x2p5, self.twiddle3.re);
-        let m0205a = vfma_n_f32(m0205a, x3p4, self.twiddle1.re);
-        let m0205b = vmul_n_f32(x1m6, self.twiddle2.im);
-        let m0205b = vfms_n_f32(m0205b, x2m5, self.twiddle3.im);
-        let m0205b = vfms_n_f32(m0205b, x3m4, self.twiddle1.im);
-        let (y02, y05) = NeonButterfly::butterfly2h_f32(m0205a, m0205b);
-
-        let m0304a = vfma_n_f32(store[0].v, x1p6, self.twiddle3.re);
-        let m0304a = vfma_n_f32(m0304a, x2p5, self.twiddle1.re);
-        let m0304a = vfma_n_f32(m0304a, x3p4, self.twiddle2.re);
-        let m0304b = vmul_n_f32(x1m6, self.twiddle3.im);
-        let m0304b = vfms_n_f32(m0304b, x2m5, self.twiddle1.im);
-        let m0304b = vfma_n_f32(m0304b, x3m4, self.twiddle2.im);
-        let (y03, y04) = NeonButterfly::butterfly2h_f32(m0304a, m0304b);
-        [
-            NeonStoreFh::raw(y00),
-            NeonStoreFh::raw(y01),
-            NeonStoreFh::raw(y02),
-            NeonStoreFh::raw(y03),
-            NeonStoreFh::raw(y04),
-            NeonStoreFh::raw(y05),
-            NeonStoreFh::raw(y06),
         ]
     }
 }

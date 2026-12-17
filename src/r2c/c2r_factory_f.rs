@@ -26,95 +26,28 @@
  * // OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
-use crate::r2c::c2r_factory::{C2RAlgorithmFactory, C2rChild};
-use crate::{C2RFftExecutor, ZaftError};
+use crate::r2c::c2r_factory::C2RAlgorithmFactory;
+use crate::{C2RFftExecutor, FftExecutor, ZaftError};
 use std::sync::Arc;
 
-macro_rules! make_mixed_radix {
-    ($right_fft: expr, $avx_name: ident, $neon_name: ident, $fcma_name: ident) => {{
-        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
+impl C2RAlgorithmFactory<f32> for f32 {
+    fn c2r_rows_first(
+        _radix: usize,
+        _rows: Arc<dyn FftExecutor<f32> + Send + Sync>,
+    ) -> Result<Option<Arc<dyn C2RFftExecutor<f32> + Send + Sync>>, ZaftError> {
+        #[cfg(any(
+            all(target_arch = "aarch64", feature = "neon"),
+            all(target_arch = "x86_64", feature = "avx")
+        ))]
         {
-            #[cfg(feature = "fcma")]
-            {
-                if std::arch::is_aarch64_feature_detected!("fcma") {
-                    use crate::neon::$fcma_name;
-                    return $fcma_name::new($right_fft)
-                        .map(|x| Some(Arc::new(x) as Arc<dyn C2RFftExecutor<f32> + Send + Sync>));
-                }
-            }
-            use crate::neon::$neon_name;
-            $neon_name::new($right_fft)
-                .map(|x| Some(Arc::new(x) as Arc<dyn C2RFftExecutor<f32> + Send + Sync>))
+            crate::r2c::c2r_rows_first::rows_first_stage(_radix, _rows)
         }
-        #[cfg(not(all(target_arch = "aarch64", feature = "neon")))]
+        #[cfg(not(any(
+            all(target_arch = "aarch64", feature = "neon"),
+            all(target_arch = "x86_64", feature = "avx")
+        )))]
         {
-            #[cfg(all(target_arch = "x86_64", feature = "avx"))]
-            {
-                use crate::util::has_valid_avx;
-                if has_valid_avx() {
-                    use crate::avx::$avx_name;
-                    return $avx_name::new($right_fft)
-                        .map(|x| Some(Arc::new(x) as Arc<dyn C2RFftExecutor<f32> + Send + Sync>));
-                }
-            }
             Ok(None)
         }
-    }};
-}
-
-impl C2RAlgorithmFactory<f32> for f32 {
-    fn c2r_mixed_radix3(
-        _width_executor: C2rChild<f32>,
-    ) -> Result<Option<Arc<dyn C2RFftExecutor<f32> + Send + Sync>>, ZaftError> {
-        make_mixed_radix!(
-            _width_executor,
-            AvxC2RMixedRadix3f,
-            NeonC2RMixedRadix3f,
-            NeonFcmaC2RMixedRadix3f
-        )
-    }
-
-    fn c2r_mixed_radix5(
-        _width_executor: C2rChild<f32>,
-    ) -> Result<Option<Arc<dyn C2RFftExecutor<f32> + Send + Sync>>, ZaftError> {
-        make_mixed_radix!(
-            _width_executor,
-            AvxC2RMixedRadix5f,
-            NeonC2RMixedRadix5f,
-            NeonFcmaC2RMixedRadix5f
-        )
-    }
-
-    fn c2r_mixed_radix7(
-        _width_executor: C2rChild<f32>,
-    ) -> Result<Option<Arc<dyn C2RFftExecutor<f32> + Send + Sync>>, ZaftError> {
-        make_mixed_radix!(
-            _width_executor,
-            AvxC2RMixedRadix7f,
-            NeonC2RMixedRadix7f,
-            NeonFcmaC2RMixedRadix7f
-        )
-    }
-
-    fn c2r_mixed_radix9(
-        _width_executor: C2rChild<f32>,
-    ) -> Result<Option<Arc<dyn C2RFftExecutor<f32> + Send + Sync>>, ZaftError> {
-        make_mixed_radix!(
-            _width_executor,
-            AvxC2RMixedRadix9f,
-            NeonC2RMixedRadix9f,
-            NeonFcmaC2RMixedRadix9f
-        )
-    }
-
-    fn c2r_mixed_radix11(
-        _width_executor: C2rChild<f32>,
-    ) -> Result<Option<Arc<dyn C2RFftExecutor<f32> + Send + Sync>>, ZaftError> {
-        make_mixed_radix!(
-            _width_executor,
-            AvxC2RMixedRadix11f,
-            NeonC2RMixedRadix11f,
-            NeonFcmaC2RMixedRadix11f
-        )
     }
 }
