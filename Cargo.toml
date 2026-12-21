@@ -2,7 +2,7 @@ workspace = { members = ["app", "zaft-js", "zaft-py"], exclude = ["fuzz"] }
 
 [package]
 name = "zaft"
-version = "0.3.22"
+version = "0.3.23"
 edition = "2024"
 description = "Fast fourier transform"
 readme = "README.md"
@@ -29,9 +29,9 @@ rust-version = "1.89.0"
 [dependencies]
 num-complex = "0.4"
 num-traits = "0.2.19"
-pxfm = "0.2.0"
+pxfm = "0.2.2"
 num-integer = "0.1.47"
-novtb = "0.1.14"
+novtb = "0.2.1"
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 getrandom = { version = "0.4.2", features = ["wasm_js"] }
